@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0c">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Giro">
+<title>Giro</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preload" href="fonts/jost-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- Ícones (desenhados em linha, usados com <use href="#i-...">) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-logo" viewBox="0 0 160 100"><circle cx="50" cy="50" r="46" fill="var(--accent, #d4a537)"/><circle cx="50" cy="50" r="44" fill="none" stroke="#9c7418" stroke-width="4" stroke-dasharray="2 3"/><circle cx="50" cy="50" r="36.8" fill="none" stroke="#9c7418" stroke-width="2"/><path d="M66.26 33.74A23 23 0 1 0 73 50H51.27" fill="none" stroke="#1c1c1e" stroke-width="6.9"/><path d="M110 50h40M130 30v40" stroke="var(--accent, #d4a537)" stroke-width="10"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 10.8 12 3.8l8.5 7V20a1 1 0 0 1-1 1H15v-6.2H9V21H4.5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></symbol>
+  <symbol id="i-perfil" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M4.5 20.5c.6-3.9 3.7-6.3 7.5-6.3s6.9 2.4 7.5 6.3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+  <symbol id="i-lanc" viewBox="0 0 24 24"><path d="M7 20V5M3.5 8.5 7 5l3.5 3.5M17 4v15M13.5 15.5 17 19l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-conta" viewBox="0 0 24 24"><path d="M3.5 9.5 12 4l8.5 5.5zM5.5 10v7.5M10 10v7.5M14 10v7.5M18.5 10v7.5M3.5 20.5h17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-cartao" viewBox="0 0 24 24"><rect x="3" y="5.5" width="18" height="13" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M3 10h18" stroke="currentColor" stroke-width="2.4"/><path d="M6.5 15h4" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+  <symbol id="i-categoria" viewBox="0 0 24 24"><path d="M3.5 12.2V4.5a1 1 0 0 1 1-1h7.7l8.3 8.3a1.4 1.4 0 0 1 0 2l-6.7 6.7a1.4 1.4 0 0 1-2 0z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><circle cx="8" cy="8" r="1.6" fill="currentColor"/></symbol>
+  <symbol id="i-voltar" viewBox="0 0 24 24"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 11v5.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="7.9" r="1.1" fill="currentColor"/></symbol>
+  <symbol id="i-mais" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-celular" viewBox="0 0 24 24"><rect x="6.5" y="2.8" width="11" height="18.4" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M10.5 17.8h3" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+</svg>
+
+<!-- Tela de entrar -->
+<main id="tela-login" class="escondido">
+  <div class="login-topo">
+    <img src="icons/icon.svg" alt="" width="88" height="88">
+    <h1><span class="wordmark">G<span class="simbolo">+</span>iro</span></h1>
+    <p class="tagline">Finanças</p>
+    <p class="muted">Contas, cartões, despesas e receitas num só lugar.</p>
+  </div>
+
+  <!-- escolha: Google ou só neste aparelho -->
+  <div class="card login-card" id="login-escolha">
+    <button class="google" type="button" id="btn-google">
+      <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.5l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.8 6C12.3 13.6 17.6 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 7l7.5 5.8c4.4-4 6.8-10 6.8-17.3z"/><path fill="#FBBC05" d="M10.4 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.2.8-4.7l-7.8-6C1 16.6 0 20.2 0 24s1 7.4 2.6 10.7l7.8-6z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.5-5.8c-2.1 1.4-4.8 2.3-8.4 2.3-6.4 0-11.7-4.1-13.6-9.8l-7.8 6C6.6 42.6 14.6 48 24 48z"/></svg>
+      Entrar com Google
+    </button>
+    <p class="muted pequeno" id="txt-google">Seus dados ficam <b>no seu próprio Google Drive</b> e você acessa de qualquer aparelho. O app só mexe na planilha que ele mesmo criou.</p>
+    <div class="ou" id="ou-google"><span>ou</span></div>
+    <button class="local" type="button" id="btn-local">
+      <svg width="20" height="20" aria-hidden="true"><use href="#i-celular"/></svg>
+      Usar sem conta, neste aparelho
+    </button>
+    <p class="muted pequeno">Entre com seu nome e um PIN. Os dados ficam <b>só neste aparelho</b>; faça backups de vez em quando.</p>
+    <p class="msg" id="msg-login"></p>
+  </div>
+
+  <!-- entrar sem conta: nome + PIN -->
+  <div class="card login-card escondido" id="login-local">
+    <h2 id="ll-titulo">Entrar neste aparelho</h2>
+    <div class="escolhas centro" id="ll-contas"></div>
+    <form id="form-local" class="formulario" autocomplete="off">
+      <label id="ll-rot-nome">Seu nome<input id="ll-nome" maxlength="40" placeholder="ex.: Ana" autocomplete="off"></label>
+      <label>PIN (4 a 6 números)<input id="ll-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="••••" autocomplete="off"></label>
+      <label id="ll-rot-pin2">Repita o PIN<input id="ll-pin2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="••••" autocomplete="off"></label>
+      <button class="primario" type="submit" id="ll-entrar">Criar e entrar</button>
+    </form>
+    <p class="msg" id="msg-local"></p>
+    <div class="links-login">
+      <button class="link" type="button" id="ll-alternar">Criar outro usuário</button>
+      <button class="link" type="button" id="ll-importar">Restaurar de um backup</button>
+      <button class="link" type="button" id="ll-voltar">Voltar</button>
+    </div>
+    <div class="dica-instalar escondido" id="ll-instalar"></div>
+  </div>
+  <div class="assinatura" aria-label="Giro, by G./LAB"><span class="wordmark">G<span class="simbolo">+</span>iro</span><i></i><span>G./LAB</span></div>
+  <p class="rodape-login"><a href="privacidade.html">Privacidade</a> · <a href="termos.html">Termos de uso</a></p>
+</main>
+
+<!-- Boas-vindas (só no primeiro acesso) -->
+<main id="tela-boas-vindas" class="escondido">
+  <section>
+    <div class="bv-topo">
+      <svg class="logo bv-logo"><use href="#i-logo"/></svg>
+      <h1 id="bv-ola">Boas-vindas!</h1>
+      <p class="muted">O G+iro organiza suas contas, seus cartões e o que entra e sai do seu bolso.</p>
+    </div>
+    <div class="card lista-modulos">
+      <div class="modulo"><svg><use href="#i-conta"/></svg><div class="mod-txt"><b>Contas</b><small>Cadastre banco, agência e número de cada conta.</small></div></div>
+      <div class="modulo"><svg><use href="#i-cartao"/></svg><div class="mod-txt"><b>Cartões</b><small>Só os 4 últimos dígitos, a bandeira e o dia de vencimento.</small></div></div>
+      <div class="modulo"><svg><use href="#i-lanc"/></svg><div class="mod-txt"><b>Lançamentos</b><small>Despesas e receitas, com categoria e a conta ou cartão usado.</small></div></div>
+      <div class="modulo"><svg><use href="#i-categoria"/></svg><div class="mod-txt"><b>Categorias</b><small>Já vêm prontas. Dá para mudar, apagar e criar as suas.</small></div></div>
+    </div>
+    <button class="primario largo" type="button" id="bv-continuar">Começar</button>
+    <button class="link centro-bloco" type="button" id="bv-acesso">Mudar a forma de entrar</button>
+  </section>
+</main>
+
+<!-- App -->
+<div id="tela-app" class="escondido carregando">
+  <nav class="menu" aria-label="Menu">
+    <div class="menu-marca"><svg class="logo"><use href="#i-logo"/></svg> <span class="wordmark">G<span class="simbolo">+</span>iro</span></div>
+    <button data-ir="home" aria-label="Início"><svg><use href="#i-home"/></svg><span>Início</span></button>
+    <button data-ir="lancamentos" aria-label="Lançamentos"><svg><use href="#i-lanc"/></svg><span>Lançamentos</span></button>
+    <button data-ir="perfil" aria-label="Perfil"><svg><use href="#i-perfil"/></svg><span>Perfil</span></button>
+    <div class="menu-status" id="menu-status" role="status" aria-live="polite"></div>
+  </nav>
+
+  <main id="conteudo"><div class="pagina">
+  <header class="topo">
+    <button class="voltar escondido" id="voltar" aria-label="Voltar"><svg><use href="#i-voltar"/></svg></button>
+    <span class="ic-secao" id="ic-secao"></span>
+    <div>
+      <h1 id="titulo-secao"><span class="wordmark">G<span class="simbolo">+</span>iro</span></h1>
+      <div class="data" id="data-hoje"></div>
+    </div>
+  </header>
+  <div class="alerta-backup escondido" id="alerta-backup"></div>
+
+  <!-- ===== Início ===== -->
+  <div data-secao="home" class="escondido">
+    <div class="rotulo" id="h-rot-mes">Este mês</div>
+    <section class="card resumo-mes" id="h-resumo"></section>
+    <div class="form-botoes">
+      <button class="cinza com-icone" type="button" id="h-despesa"><svg><use href="#i-mais"/></svg>Despesa</button>
+      <button class="primario com-icone" type="button" id="h-receita"><svg><use href="#i-mais"/></svg>Receita</button>
+    </div>
+
+    <div class="rotulo">Cadastro <button class="info" data-info="info-cad" aria-label="O que é o cadastro"><svg><use href="#i-info"/></svg></button></div>
+    <p class="info-texto escondido" id="info-cad">Cadastre suas contas e cartões uma vez para escolher na hora de lançar. As categorias já vêm prontas.</p>
+    <div class="grade-cad" id="grade-cad" data-n="3">
+      <button class="btn-cad" data-ir="cad-conta">Contas</button>
+      <button class="btn-cad" data-ir="cad-cartao">Cartões</button>
+      <button class="btn-cad" data-ir="cad-categoria">Categorias</button>
+    </div>
+
+    <div class="rotulo">Últimos lançamentos</div>
+    <section class="card card-lista"><ul id="h-ultimos"></ul></section>
+    <button class="link centro-bloco" type="button" data-ir="lancamentos">Ver todos</button>
+  </div>
+
+  <!-- ===== Lançamentos ===== -->
+  <div data-secao="lancamentos" class="escondido">
+    <div class="seletor-dia">
+      <button class="cinza quadradinho" type="button" id="l-mes-ant" aria-label="Mês anterior">‹</button>
+      <div class="dia-meio"><b id="l-mes"></b></div>
+      <button class="cinza quadradinho" type="button" id="l-mes-prox" aria-label="Próximo mês">›</button>
+    </div>
+    <section class="card resumo-mes" id="l-resumo"></section>
+    <div class="segmentado tres" id="l-filtro">
+      <button type="button" data-f="" aria-pressed="true">Todos</button>
+      <button type="button" data-f="despesa" aria-pressed="false">Despesas</button>
+      <button type="button" data-f="receita" aria-pressed="false">Receitas</button>
+    </div>
+    <button class="primario largo com-icone espaco-cima" type="button" id="l-novo"><svg><use href="#i-mais"/></svg>Novo lançamento</button>
+    <div id="l-lista"></div>
+    <div class="rotulo escondido" id="l-rot-cat">Despesas por categoria</div>
+    <section class="card escondido" id="l-cats"></section>
+  </div>
+
+  <!-- ===== Cadastros (contas, cartões e categorias) ===== -->
+  <div data-secao="cadastro" class="escondido">
+    <button class="primario largo com-icone" type="button" id="cad-novo"><svg><use href="#i-mais"/></svg><span id="cad-novo-txt">Novo</span></button>
+    <div class="rotulo" id="cad-rotulo-lista">Cadastrados</div>
+    <section class="card card-lista"><ul id="lista-cad"></ul></section>
+    <div class="muted pequeno legenda" id="cad-legenda"></div>
+  </div>
+
+  <!-- ===== Perfil ===== -->
+  <div data-secao="perfil" class="escondido">
+    <div class="rotulo">Conta</div>
+    <section class="card conta">
+      <div id="conta-email"></div>
+      <div class="muted pequeno" id="conta-onde"></div>
+      <button class="link" id="btn-acesso">Mudar a forma de acesso</button>
+      <button class="link" id="btn-backup">Fazer backup</button>
+      <button class="link escondido" id="btn-restaurar">Restaurar backup</button>
+      <button class="link" id="btn-sair">Sair</button>
+      <button class="link perigo escondido" id="btn-apagar-local">Apagar meus dados deste aparelho</button>
+      <div class="muted pequeno" id="backup-info"></div>
+      <div class="dica-instalar escondido" id="perfil-instalar"></div>
+    </section>
+    <input type="file" id="arq-importar" accept=".json,application/json" hidden>
+    <div class="assinatura"><span class="wordmark">G<span class="simbolo">+</span>iro</span><i></i><span>G./LAB</span></div>
+    <p class="rodape-login"><span id="versao-app"></span> · <a href="privacidade.html">Privacidade</a> · <a href="termos.html">Termos de uso</a></p>
+  </div>
+  </div></main>
+</div>
+
+<!-- Folha que sobe de baixo: lançamento e cadastros -->
+<div class="folha escondido" id="folha" role="dialog" aria-modal="true" aria-labelledby="folha-titulo">
+  <div class="folha-fundo" id="folha-fundo"></div>
+  <div class="folha-caixa">
+    <div class="folha-topo"><b id="folha-titulo"></b><button type="button" class="link" id="folha-fechar">Fechar</button></div>
+    <div class="folha-corpo" id="folha-corpo"></div>
+  </div>
+</div>
+
+<div class="aviso" id="aviso" role="status"></div>
+<div class="nova-versao escondido" id="nova-versao" role="status"><span>Nova versão disponível</span><button type="button" id="nv-atualizar">Atualizar</button></div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
