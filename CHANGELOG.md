@@ -2,6 +2,15 @@
 
 Todas as mudanças do G+iro, por versão. A versão aparece no Perfil e no nome do cache do `sw.js`.
 
+## 0.3.0 · 19/12/2026
+
+- Início e Lançamentos com só dois botões: **− Despesa** e **+ Receita**.
+- **Despesa** abre 4 opções: **Débito** (pix, pagamento, transferência ou saque, sai do saldo da conta), **Cartão de crédito** (como antes), **Investimento** e **Empréstimos e financiamentos**.
+- **Contas de investimento**: a conta ganha o tipo *Investimento*. Aplicar tira da conta corrente e põe na de investimento; resgatar faz o caminho de volta. Não conta como gasto nem como ganho no mês. O Início mostra o total nas contas e o total investido.
+- **Empréstimos e financiamentos**: cadastro com saldo devedor de hoje, próxima parcela e total (ex.: 6 de 10), valor e dia de vencimento e conta do débito. As parcelas anteriores entram como histórico, e as próximas ficam a pagar. Validar uma parcela permite mudar o valor e a conta, e só as validadas descontam do saldo devedor e da conta. Dá para corrigir o saldo devedor quando quiser.
+- **Atalho do iPhone**: o endereço `?lancar=despesa&valor=35,90&cat=Alimentação` abre o Giro com o lançamento preenchido. Passo a passo em [docs/atalho-iphone.md](docs/atalho-iphone.md).
+- Planilha: coluna `tipo` em `Contas`, colunas `natureza`, `destino_id` e `financiamento_id` em `Lancamentos` e a aba nova `Financiamentos`.
+
 ## 0.2.2 · 19/12/2026
 
 - Ícone da tela de início do iPhone com um nome de arquivo novo (`icons/apple-touch-icon-v2.png`) e cópia em `apple-touch-icon.png`, para o iPhone não usar um ícone antigo guardado.
