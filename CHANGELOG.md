@@ -2,6 +2,16 @@
 
 Todas as mudanças do G+iro, por versão. A versão aparece no Perfil e no nome do cache do `sw.js`.
 
+## 0.5.0 · 19/12/2026
+
+- **Importar fatura (PDF)**, na tela Faturas. O PDF é lido no próprio aparelho com o pdf.js (pasta `vendor/pdfjs`) e não sai do celular. Se o PDF tiver senha, o app pede.
+- Leitores para as faturas do **Inter** e do **Bradesco**, e um leitor genérico (linhas com data e valor) para os outros bancos.
+- Tela de **revisão** antes de salvar: escolhe o cartão pelo final e a fatura pelo vencimento (ou pela data das compras, se o PDF não mostrar), confere a soma dos itens com o total do PDF, marca o que **já está no app** (não entra de novo), **confirma parcelas previstas** e ignora o pagamento da fatura anterior. Cada item pode ser editado (descrição, valor, categoria, tags, estorno) e dá para aplicar tags a todos. Nada é salvo até tocar em **Validar e salvar**.
+- Compras parceladas importadas (ex.: 2/6) entram como no lançamento manual: parcelas anteriores nas faturas passadas e as próximas previstas.
+- A categoria é sugerida pela última vez que você usou a mesma descrição do banco.
+- Depois de salvar, o app abre a fatura, e **Fechar fatura** já vem com o total do PDF para comparar.
+- Planilha: coluna nova `descricao_banco` em `Lancamentos`.
+
 ## 0.4.0 · 19/12/2026
 
 - **Tags** no lugar de Observação, nas despesas, receitas e compras no cartão. Ao digitar espaço (ou vírgula, ou Enter) a palavra vira tag; toque no × para tirar. As tags que você já usou aparecem como sugestão.

@@ -27,6 +27,8 @@ O G+iro usa a mesma base do G/inga ([apps-fgf/ginga](https://github.com/apps-fgf
 - **Compra no cartão**: data, descrição, categoria, parcela atual e total (ex.: 3 de 4), valor da parcela ou total e a fatura da parcela atual. As parcelas anteriores vão para as faturas passadas (confirmadas) e as seguintes ficam previstas.
 - **Faturas**: cada fatura é o mês do vencimento. Aberta → **Fechar** (compara com o total do app do banco; previstos não confirmados passam para a próxima) → **Confirmar pagamento** (valor, data e conta do débito). A fatura em aberto é a seguinte à última fechada; sem nenhuma fechada, a próxima a vencer.
 - **Início**: botões − Despesa e + Receita, empréstimos e financiamentos com o saldo devedor, a pagar / a receber / faturas para conferir (vencidos e próximos 10 dias), saldo nas contas, fatura em aberto de cada cartão e o resumo do mês.
+- **Importar fatura (PDF)**: na tela Faturas. O PDF é lido no próprio aparelho (pdf.js), sem enviar nada para fora. Leitores para Inter e Bradesco e um leitor genérico. A tela de revisão confere a soma com o total do PDF, marca o que já está no app (duplicados), confirma parcelas previstas e deixa editar descrição, valor, categoria e tags antes de salvar. Veja [docs/importar-fatura.md](docs/importar-fatura.md).
+- **Tags**: além da categoria, palavras livres (espaço separa) com filtro e resumo por tag.
 - **Lançamentos**: lista por mês (no cartão, conta o mês da fatura), filtro Todos / Despesas / Receitas, filtro por conta e despesas por categoria.
 
 ## Estrutura da planilha
@@ -38,7 +40,7 @@ Definida em `TABELAS` no `app.js`. O app cria as abas e colunas que faltam sozin
 | `Contas` | id, apelido, banco, agencia, conta, registrado_em, saldo_inicial, saldo_desde, tipo (`investimento` ou vazio) |
 | `Cartoes` | id, apelido, bandeira, final, vencimento, registrado_em, conta_id |
 | `Categorias` | id, nome, tipo (`despesa` ou `receita`), registrado_em |
-| `Lancamentos` | id, dia, tipo, descricao, valor, categoria_id, categoria, meio (`conta` ou `cartao`), conta_id, cartao_id, meio_nome, obs, registrado_em, status (`pago`, `confirmado` ou `previsto`), pago_em, valor_previsto, fatura (AAAA-MM), compra_id, parcela, parcelas, serie_id, natureza (`investimento`, `financiamento` ou vazio), destino_id, financiamento_id, tags (separadas por espaço) |
+| `Lancamentos` | id, dia, tipo, descricao, valor, categoria_id, categoria, meio (`conta` ou `cartao`), conta_id, cartao_id, meio_nome, obs, registrado_em, status (`pago`, `confirmado` ou `previsto`), pago_em, valor_previsto, fatura (AAAA-MM), compra_id, parcela, parcelas, serie_id, natureza (`investimento`, `financiamento` ou vazio), destino_id, financiamento_id, tags (separadas por espaço), descricao_banco (texto original da fatura importada) |
 | `Financiamentos` | id, nome, tipo, credor, saldo_inicial (saldo devedor), saldo_desde, parcela_inicial, parcelas, valor_parcela, vencimento, conta_id, registrado_em |
 | `Faturas` | id (`fat-<cartão>-<mês>`), cartao_id, mes, status (`fechada` ou `paga`), valor_fechado, valor_banco, fechada_em, valor_pago, conta_id, pago_em, registrado_em |
 | `Preferencias` | id, chave, valor, registrado_em |
@@ -54,7 +56,9 @@ O Giro aceita o lançamento pronto no endereço (`?lancar=despesa&valor=35,90&ca
 | Arquivo | O que é |
 | --- | --- |
 | `index.html` | Telas (entrar, boas-vindas, Início, Lançamentos, Faturas, Cadastros, Perfil) e ícones |
-| `app.js` | Toda a lógica: login, sincronização com o Drive, cadastros, lançamentos, faturas e saldos |
+| `app.js` | Toda a lógica: login, sincronização com o Drive, cadastros, lançamentos, faturas, importação e saldos |
+| `importar.js` | Leitura das faturas em PDF: junta o texto em linhas e tem um leitor por banco (Inter, Bradesco, genérico) |
+| `vendor/pdfjs/` | pdf.js da Mozilla (Apache-2.0), sem alterações, carregado só quando você importa um PDF |
 | `styles.css` | Tema escuro do G/inga com o ouro do G+iro |
 | `config.js` | ID do cliente Google |
 | `sw.js` | Service worker (funciona offline). **Troque o nome do `CACHE` a cada versão publicada**: é isso que mostra o aviso "Nova versão disponível" |
