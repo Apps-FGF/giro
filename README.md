@@ -17,35 +17,38 @@ O G+iro usa a mesma base do G/inga ([apps-fgf/ginga](https://github.com/apps-fgf
 - Páginas `privacidade.html` e `termos.html` (para a tela de consentimento do Google).
 - `config.js` guarda o `googleClientId` (o mesmo cliente do G/inga). Vazio = só a opção sem conta.
 
-## Funcionalidades (V1)
+## Funcionalidades
 
-- **Contas**: banco, agência, conta e apelido.
-- **Cartões**: 4 últimos dígitos, bandeira, dia de vencimento e apelido. O app nunca pede o número inteiro nem o código de segurança.
+- **Contas**: banco, agência, conta, apelido e saldo inicial (num dia escolhido). O saldo de cada conta = saldo inicial + o que entrou − o que saiu a partir desse dia, incluindo as faturas pagas.
+- **Cartões**: 4 últimos dígitos, bandeira, dia de vencimento, conta onde a fatura é debitada e apelido. O app nunca pede o número inteiro nem o código de segurança.
 - **Categorias**: já vêm prontas (10 de despesa e 5 de receita) e podem ser editadas, apagadas ou criadas.
-- **Lançamentos**: despesas e receitas com valor, data, descrição, categoria, conta ou cartão usado e observação.
-- **Início**: saldo do mês, receitas e despesas, botões de lançar e os últimos lançamentos.
-- **Lançamentos**: lista por mês (com filtro Todos, Despesas e Receitas), saldo de cada dia e despesas por categoria.
+- **Despesas e receitas**: já pagas ou previstas (a pagar / a receber). Uma previsão (ex.: conta de luz) tem vencimento e valor previsto, pode se repetir nos próximos meses e só entra no saldo quando você confirma o valor, a data e a conta do débito.
+- **Compra no cartão**: data, descrição, categoria, parcela atual e total (ex.: 3 de 4), valor da parcela ou total e a fatura da parcela atual. As parcelas anteriores vão para as faturas passadas (confirmadas) e as seguintes ficam previstas.
+- **Faturas**: cada fatura é o mês do vencimento. Aberta → **Fechar** (compara com o total do app do banco; previstos não confirmados passam para a próxima) → **Confirmar pagamento** (valor, data e conta do débito). A fatura em aberto é a seguinte à última fechada; sem nenhuma fechada, a próxima a vencer.
+- **Início**: botões Despesa, Cartão e Receita, a pagar / a receber / faturas para conferir (vencidos e próximos 10 dias), saldo nas contas, fatura em aberto de cada cartão e o resumo do mês.
+- **Lançamentos**: lista por mês (no cartão, conta o mês da fatura), filtro Todos / Despesas / Receitas, filtro por conta e despesas por categoria.
 
 ## Estrutura da planilha
 
-Definida em `TABELAS` no `app.js`. O app cria as abas que faltam sozinho na próxima sincronização.
+Definida em `TABELAS` no `app.js`. O app cria as abas e colunas que faltam sozinho na próxima sincronização.
 
 | Aba | Colunas |
 | --- | --- |
-| `Contas` | id, apelido, banco, agencia, conta, registrado_em |
-| `Cartoes` | id, apelido, bandeira, final, vencimento, registrado_em |
+| `Contas` | id, apelido, banco, agencia, conta, registrado_em, saldo_inicial, saldo_desde |
+| `Cartoes` | id, apelido, bandeira, final, vencimento, registrado_em, conta_id |
 | `Categorias` | id, nome, tipo (`despesa` ou `receita`), registrado_em |
-| `Lancamentos` | id, dia, tipo, descricao, valor, categoria_id, categoria, meio (`conta` ou `cartao`), conta_id, cartao_id, meio_nome, obs, registrado_em |
+| `Lancamentos` | id, dia, tipo, descricao, valor, categoria_id, categoria, meio (`conta` ou `cartao`), conta_id, cartao_id, meio_nome, obs, registrado_em, status (`pago`, `confirmado` ou `previsto`), pago_em, valor_previsto, fatura (AAAA-MM), compra_id, parcela, parcelas, serie_id |
+| `Faturas` | id (`fat-<cartão>-<mês>`), cartao_id, mes, status (`fechada` ou `paga`), valor_fechado, valor_banco, fechada_em, valor_pago, conta_id, pago_em, registrado_em |
 | `Preferencias` | id, chave, valor, registrado_em |
 
-`categoria` e `meio_nome` guardam o nome usado na época, então renomear ou apagar um cadastro não muda os lançamentos antigos.
+`categoria` e `meio_nome` guardam o nome usado na época, então renomear ou apagar um cadastro não muda os lançamentos antigos. Fatura sem linha na aba `Faturas` está aberta.
 
 ## Arquivos
 
 | Arquivo | O que é |
 | --- | --- |
-| `index.html` | Telas (entrar, boas-vindas, Início, Lançamentos, Cadastros, Perfil) e ícones |
-| `app.js` | Toda a lógica: login, sincronização com o Drive, cadastros e lançamentos |
+| `index.html` | Telas (entrar, boas-vindas, Início, Lançamentos, Faturas, Cadastros, Perfil) e ícones |
+| `app.js` | Toda a lógica: login, sincronização com o Drive, cadastros, lançamentos, faturas e saldos |
 | `styles.css` | Tema escuro do G/inga com o ouro do G+iro |
 | `config.js` | ID do cliente Google |
 | `sw.js` | Service worker (funciona offline). **Troque o nome do `CACHE` a cada versão publicada**: é isso que mostra o aviso "Nova versão disponível" |

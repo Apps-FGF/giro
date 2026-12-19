@@ -19,7 +19,7 @@
 (function () {
   'use strict';
 
-  const VERSAO = '0.1.0';
+  const VERSAO = '0.2.0';
 
   // app travado sem zoom (o iOS ignora user-scalable=no no Safari, então bloqueia o gesto de pinça aqui)
   ['gesturestart', 'gesturechange', 'gestureend'].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
@@ -28,22 +28,33 @@
   // ---------- Estrutura da planilha ----------
   const NOME_PLANILHA = 'Giro - dados';
   const TABELAS = {
-    // contas bancárias
-    Contas: ['id', 'apelido', 'banco', 'agencia', 'conta', 'registrado_em'],
-    // cartões: só os 4 últimos dígitos (nunca o número inteiro). vencimento = dia do mês (1 a 31)
-    Cartoes: ['id', 'apelido', 'bandeira', 'final', 'vencimento', 'registrado_em'],
+    // contas bancárias. saldo_inicial = saldo da conta no dia saldo_desde (o app soma o que acontece a partir dele)
+    Contas: ['id', 'apelido', 'banco', 'agencia', 'conta', 'registrado_em', 'saldo_inicial', 'saldo_desde'],
+    // cartões: só os 4 últimos dígitos (nunca o número inteiro). vencimento = dia do mês (1 a 31). conta_id = conta onde a fatura é debitada
+    Cartoes: ['id', 'apelido', 'bandeira', 'final', 'vencimento', 'registrado_em', 'conta_id'],
     // tipo = despesa | receita
     Categorias: ['id', 'nome', 'tipo', 'registrado_em'],
     // tipo = despesa | receita; valor sempre positivo. meio = conta | cartao (qual foi usado: conta_id ou cartao_id).
-    // categoria e meio_nome guardam o nome da época (apagar ou renomear o cadastro depois não muda o passado)
-    Lancamentos: ['id', 'dia', 'tipo', 'descricao', 'valor', 'categoria_id', 'categoria', 'meio', 'conta_id', 'cartao_id', 'meio_nome', 'obs', 'registrado_em'],
+    // categoria e meio_nome guardam o nome da época (apagar ou renomear o cadastro depois não muda o passado).
+    // status: fora do cartão, pago (debitou/recebeu) ou previsto (a pagar/receber); no cartão, confirmado ou previsto
+    //   (parcela futura que ainda precisa aparecer na fatura). Linhas antigas sem status contam como pagas/confirmadas.
+    // dia = data da compra (cartão) ou vencimento/data prevista (fora do cartão). pago_em = data em que debitou/recebeu.
+    // valor_previsto = valor estimado antes de confirmar. fatura = mês do vencimento da fatura (AAAA-MM).
+    // compra_id junta as parcelas de uma compra (parcela de parcelas). serie_id junta os meses de uma despesa que se repete.
+    Lancamentos: ['id', 'dia', 'tipo', 'descricao', 'valor', 'categoria_id', 'categoria', 'meio', 'conta_id', 'cartao_id', 'meio_nome', 'obs', 'registrado_em',
+      'status', 'pago_em', 'valor_previsto', 'fatura', 'compra_id', 'parcela', 'parcelas', 'serie_id'],
+    // uma linha por fatura fechada ou paga (id = fat-<cartão>-<mês>); fatura sem linha = aberta.
+    // status = fechada | paga. valor_banco = valor que a pessoa viu no app do banco (para comparar)
+    Faturas: ['id', 'cartao_id', 'mes', 'status', 'valor_fechado', 'valor_banco', 'fechada_em', 'valor_pago', 'conta_id', 'pago_em', 'registrado_em'],
     // escolhas da pessoa (chave/valor; vale a linha mais recente de cada chave)
     Preferencias: ['id', 'chave', 'valor', 'registrado_em'],
   };
   // nome da lista no aparelho para cada aba
-  const CHAVES = { Contas: 'contas', Cartoes: 'cartoes', Categorias: 'categorias', Lancamentos: 'lancamentos', Preferencias: 'prefs' };
-  const NUMEROS = { Lancamentos: ['valor'], Cartoes: ['vencimento'] };
+  const CHAVES = { Contas: 'contas', Cartoes: 'cartoes', Categorias: 'categorias', Lancamentos: 'lancamentos', Faturas: 'faturas', Preferencias: 'prefs' };
+  const NUMEROS = { Lancamentos: ['valor', 'valor_previsto', 'parcela', 'parcelas'], Cartoes: ['vencimento'], Contas: ['saldo_inicial'],
+    Faturas: ['valor_fechado', 'valor_banco', 'valor_pago'] };
   const TEXTOS = { Contas: ['agencia', 'conta'], Cartoes: ['final'] }; // números que precisam continuar texto (zeros à esquerda)
+  const DATAS = ['dia', 'pago_em', 'saldo_desde', 'fechada_em'];
 
   const cfg = window.GIRO_CONFIG || {};
   const temGoogle = !!cfg.googleClientId; // sem ID do Google, só existe a opção "sem conta"
@@ -285,7 +296,8 @@
     const o = {};
     TABELAS[tabela].forEach((c, i) => { o[c] = linha[i] === undefined ? '' : linha[i]; });
     // se alguém editou a planilha à mão, a data pode ter virado número de série
-    if (typeof o.dia === 'number') o.dia = iso(new Date(Date.UTC(1899, 11, 30) + o.dia * 86400000 + 43200000));
+    DATAS.forEach((c) => { if (typeof o[c] === 'number') o[c] = iso(new Date(Date.UTC(1899, 11, 30) + o[c] * 86400000 + 43200000)); });
+    if (typeof o.fatura === 'number') o.fatura = String(o.fatura);
     (NUMEROS[tabela] || []).forEach((c) => { if (o[c] !== '') o[c] = Number(String(o[c]).replace(',', '.')) || 0; });
     (TEXTOS[tabela] || []).forEach((c) => { o[c] = String(o[c]); });
     return o;
@@ -427,6 +439,7 @@
   const SECOES = {
     home: ['Giro', 'logo'],
     lancamentos: ['Lançamentos', 'lanc'],
+    faturas: ['Faturas', 'cartao'],
     perfil: ['Perfil', 'perfil'],
     'cad-conta': ['Contas', 'conta', 'home', 'cadastro'],
     'cad-cartao': ['Cartões', 'cartao', 'home', 'cadastro'],
@@ -511,11 +524,18 @@
     'Neon', 'Nubank', 'PagBank', 'PicPay', 'Santander', 'Sicoob', 'Sicredi', 'XP'];
   const BANDEIRAS = ['Visa', 'Mastercard', 'Elo', 'American Express', 'Hipercard', 'Diners', 'Outra'];
   const TIPOS = [['despesa', 'Despesa'], ['receita', 'Receita']];
+  const MES_CURTO = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const mesCurto = (ym) => { const [a, m] = ym.split('-'); return MES_CURTO[Number(m) - 1] + '/' + a.slice(2); };
+  const ultimoDia = (ym) => { const [a, m] = ym.split('-').map(Number); return new Date(a, m, 0).getDate(); };
+  const diaNoMes = (ym, d) => ym + '-' + dd(Math.min(Number(d) || 1, ultimoDia(ym)));
 
   const nomeConta = (c) => c.apelido || c.banco || 'Conta';
   const detalheConta = (c) => [c.apelido ? c.banco : '', c.agencia ? 'ag. ' + c.agencia : '', c.conta ? 'c/c ' + c.conta : ''].filter(Boolean).join(' · ');
   const nomeCartao = (c) => (c.apelido || c.bandeira || 'Cartão') + ' •••• ' + c.final;
-  const detalheCartao = (c) => [c.apelido ? c.bandeira : '', c.vencimento ? 'vence dia ' + c.vencimento : ''].filter(Boolean).join(' · ');
+  const detalheCartao = (c) => {
+    const ct = contaPorId(c.conta_id);
+    return [c.apelido ? c.bandeira : '', c.vencimento ? 'vence dia ' + c.vencimento : '', ct ? 'débito em ' + nomeConta(ct) : ''].filter(Boolean).join(' · ');
+  };
 
   // categorias que já vêm prontas (ids fixos: dois aparelhos criando ao mesmo tempo não duplicam)
   const CATEGORIAS_BASE = {
@@ -537,12 +557,24 @@
 
   const usoDe = (campoId, id) => estado.lancamentos.filter((l) => l[campoId] === id).length;
   const ordenarNome = (a, b, f) => f(a).localeCompare(f(b), 'pt-BR');
+  const contaPorId = (id) => estado.contas.find((c) => c.id === id);
+  const cartaoPorId = (id) => estado.cartoes.find((c) => c.id === id);
+  const categoriaPorId = (id) => estado.categorias.find((c) => c.id === id);
+  const contasOrdenadas = () => estado.contas.slice().sort((a, b) => ordenarNome(a, b, nomeConta));
+  const cartoesOrdenados = () => estado.cartoes.slice().sort((a, b) => ordenarNome(a, b, nomeCartao));
+  function opcoesContas(sel, atual, vazio) {
+    sel.innerHTML = '';
+    sel.appendChild(Object.assign(el('option', '', vazio || '—'), { value: '' }));
+    contasOrdenadas().forEach((x) => sel.appendChild(Object.assign(el('option', '', nomeConta(x)), { value: x.id })));
+    sel.value = contaPorId(atual) ? atual : '';
+  }
 
   const CADASTROS = {
     'cad-conta': {
       tabela: 'Contas', novo: 'Nova conta', lista: 'Contas', item: 'conta', uso: 'conta_id',
-      legenda: 'Só para identificar a conta nos lançamentos. O app não se conecta ao banco e não pede senha.',
-      nome: nomeConta, detalhe: detalheConta, ordem: (a, b) => ordenarNome(a, b, nomeConta),
+      legenda: 'O saldo inicial é o saldo da conta no dia que você escolher. A partir dele o app soma o que entrou e tira o que saiu. O app não se conecta ao banco e não pede senha.',
+      nome: nomeConta, detalhe: (c) => [detalheConta(c), 'saldo ' + reais(saldoConta(c))].filter(Boolean).join(' · '),
+      ordem: (a, b) => ordenarNome(a, b, nomeConta),
       montar(f, i) {
         const banco = campo(f, 'Banco', 'input', { list: 'lista-bancos', maxlength: 40, placeholder: 'ex.: Nubank', required: '', autocomplete: 'off' }, i.banco);
         const dl = el('datalist'); dl.id = 'lista-bancos'; BANCOS.forEach((b) => { const o = el('option'); o.value = b; dl.appendChild(o); }); f.appendChild(dl);
@@ -550,9 +582,17 @@
         const ag = campo(duas, 'Agência', 'input', { inputmode: 'numeric', maxlength: 10, placeholder: 'ex.: 0001', autocomplete: 'off' }, i.agencia);
         const cc = campo(duas, 'Conta', 'input', { maxlength: 20, placeholder: 'ex.: 12345-6', autocomplete: 'off' }, i.conta);
         const ap = campo(f, 'Apelido (opcional)', 'input', { maxlength: 30, placeholder: 'ex.: Conta salário', autocomplete: 'off' }, i.apelido);
+        const duas2 = el('div', 'duas'); f.appendChild(duas2);
+        const si = campo(duas2, 'Saldo inicial (R$)', 'input', { inputmode: 'decimal', placeholder: '0,00', autocomplete: 'off' }, i.saldo_inicial ? valorParaCampo(i.saldo_inicial) : '');
+        const sd = campo(duas2, 'Saldo no dia', 'input', { type: 'date' }, i.saldo_desde || hoje());
+        f.appendChild(el('div', 'muted pequeno dica-campo', 'Use o saldo que aparece no app do banco no dia escolhido. Saldo negativo: use o sinal de menos.'));
         return () => {
-          const v = { banco: banco.value.trim(), agencia: ag.value.trim(), conta: cc.value.trim(), apelido: ap.value.trim() };
+          const neg = /^\s*-/.test(si.value);
+          const sv = si.value.trim() ? lerValor(si.value.replace('-', '')) : 0;
+          const v = { banco: banco.value.trim(), agencia: ag.value.trim(), conta: cc.value.trim(), apelido: ap.value.trim(),
+            saldo_inicial: neg ? -sv : sv, saldo_desde: sd.value || hoje() };
           if (!v.banco) { banco.focus(); return 'Informe o banco'; }
+          if (isNaN(sv)) { si.focus(); return 'Saldo inicial inválido'; }
           return v;
         };
       },
@@ -566,9 +606,10 @@
         const fin = campo(duas, '4 últimos dígitos', 'input', { inputmode: 'numeric', maxlength: 4, pattern: '[0-9]*', placeholder: '1234', required: '', autocomplete: 'off' }, i.final);
         const ven = campo(duas, 'Dia de vencimento', 'input', { type: 'number', inputmode: 'numeric', min: 1, max: 31, placeholder: 'ex.: 10', required: '' }, i.vencimento);
         const ban = campo(f, 'Bandeira', 'select', { opcoes: [['', '—']].concat(BANDEIRAS), required: '' }, i.bandeira || '');
+        const ct = campo(f, 'Conta onde a fatura é debitada', 'select', {}); opcoesContas(ct, i.conta_id, 'Nenhuma (pago à parte)');
         const ap = campo(f, 'Apelido (opcional)', 'input', { maxlength: 30, placeholder: 'ex.: Nubank roxinho', autocomplete: 'off' }, i.apelido);
         return () => {
-          const v = { final: fin.value.trim(), vencimento: Math.round(Number(ven.value)), bandeira: ban.value, apelido: ap.value.trim() };
+          const v = { final: fin.value.trim(), vencimento: Math.round(Number(ven.value)), bandeira: ban.value, apelido: ap.value.trim(), conta_id: ct.value };
           if (!/^\d{4}$/.test(v.final)) { fin.focus(); return 'Digite os 4 últimos dígitos'; }
           if (!(v.vencimento >= 1 && v.vencimento <= 31)) { ven.focus(); return 'Dia de vencimento entre 1 e 31'; }
           if (!v.bandeira) { ban.focus(); return 'Escolha a bandeira'; }
@@ -646,79 +687,127 @@
     });
   }
 
-  // ---------- Lançamentos ----------
-  const contaPorId = (id) => estado.contas.find((c) => c.id === id);
-  const cartaoPorId = (id) => estado.cartoes.find((c) => c.id === id);
-  const categoriaPorId = (id) => estado.categorias.find((c) => c.id === id);
+  // ---------- Regras: o que já aconteceu, o que está previsto, faturas e saldos ----------
+  const ehCartao = (l) => l.meio === 'cartao';
+  const previsto = (l) => l.status === 'previsto';
+  // mês em que o lançamento pesa no bolso: no cartão, o mês da fatura; fora dele, o mês da data
+  const mesDe = (l) => (ehCartao(l) && l.fatura ? String(l.fatura) : String(l.dia).slice(0, 7));
+  const dataReal = (l) => l.pago_em || l.dia;
   const nomeCategoria = (l) => { const c = categoriaPorId(l.categoria_id); return c ? c.nome : l.categoria || 'Sem categoria'; };
   function nomeMeio(l) {
-    if (l.meio === 'cartao') { const c = cartaoPorId(l.cartao_id); return c ? nomeCartao(c) : l.meio_nome; }
+    if (ehCartao(l)) { const c = cartaoPorId(l.cartao_id); return c ? nomeCartao(c) : l.meio_nome; }
     if (l.meio === 'conta') { const c = contaPorId(l.conta_id); return c ? nomeConta(c) : l.meio_nome; }
     return '';
   }
   const ordemLanc = (a, b) => (a.dia === b.dia ? (a.registrado_em < b.registrado_em ? 1 : -1) : a.dia < b.dia ? 1 : -1);
-  const doMes = (ym) => estado.lancamentos.filter((l) => String(l.dia).slice(0, 7) === ym);
+  const doMes = (ym) => estado.lancamentos.filter((l) => mesDe(l) === ym);
+  // totais: realizado (pago/confirmado) e previsto (a pagar/receber, parcelas a validar)
   function totais(lista) {
-    const t = { receita: 0, despesa: 0 };
-    lista.forEach((l) => { t[l.tipo === 'receita' ? 'receita' : 'despesa'] += Number(l.valor) || 0; });
+    const t = { receita: 0, despesa: 0, receitaPrev: 0, despesaPrev: 0 };
+    lista.forEach((l) => {
+      const k = (l.tipo === 'receita' ? 'receita' : 'despesa') + (previsto(l) ? 'Prev' : '');
+      t[k] += Number(l.valor) || 0;
+    });
+    Object.keys(t).forEach((k) => { t[k] = Math.round(t[k] * 100) / 100; });
     t.saldo = Math.round((t.receita - t.despesa) * 100) / 100;
+    t.saldoPrev = Math.round((t.receita + t.receitaPrev - t.despesa - t.despesaPrev) * 100) / 100;
     return t;
   }
 
+  // Faturas: cada fatura é o mês do vencimento. Sem linha na aba Faturas = aberta.
+  const idFatura = (cartaoId, mes) => 'fat-' + cartaoId + '-' + mes;
+  const faturaReg = (cartaoId, mes) => estado.faturas.find((f) => f.id === idFatura(cartaoId, mes));
+  const statusFatura = (cartaoId, mes) => { const f = faturaReg(cartaoId, mes); return f ? f.status : 'aberta'; };
+  const vencimentoFatura = (cartao, mes) => diaNoMes(mes, cartao.vencimento);
+  // fatura em aberto = a seguinte à última fechada; sem nenhuma fechada, a próxima a vencer
+  function faturaAberta(cartao) {
+    const fechadas = estado.faturas.filter((f) => f.cartao_id === cartao.id).map((f) => f.mes).sort();
+    const ym = hoje().slice(0, 7);
+    const pelaData = hoje() <= vencimentoFatura(cartao, ym) ? ym : somaMes(ym, 1);
+    if (!fechadas.length) return pelaData;
+    return somaMes(fechadas[fechadas.length - 1], 1);
+  }
+  const itensFatura = (cartaoId, mes) => estado.lancamentos.filter((l) => ehCartao(l) && l.cartao_id === cartaoId && mesDe(l) === mes);
+  function totalFatura(cartaoId, mes) {
+    const t = { confirmado: 0, previsto: 0, n: 0, nPrev: 0 };
+    itensFatura(cartaoId, mes).forEach((l) => {
+      const v = (Number(l.valor) || 0) * (l.tipo === 'receita' ? -1 : 1); // estorno no cartão abate da fatura
+      if (previsto(l)) { t.previsto += v; t.nPrev++; } else { t.confirmado += v; t.n++; }
+    });
+    t.confirmado = Math.round(t.confirmado * 100) / 100; t.previsto = Math.round(t.previsto * 100) / 100;
+    return t;
+  }
+
+  // saldo de uma conta: saldo inicial + o que entrou − o que saiu (só o que já aconteceu, a partir do dia do saldo inicial)
+  function saldoConta(c) {
+    const desde = c.saldo_desde || '';
+    let s = Number(c.saldo_inicial) || 0;
+    estado.lancamentos.forEach((l) => {
+      if (l.conta_id !== c.id || ehCartao(l) || previsto(l) || dataReal(l) < desde) return;
+      s += (l.tipo === 'receita' ? 1 : -1) * (Number(l.valor) || 0);
+    });
+    estado.faturas.forEach((f) => { if (f.status === 'paga' && f.conta_id === c.id && (f.pago_em || '') >= desde) s -= Number(f.valor_pago) || 0; });
+    return Math.round(s * 100) / 100;
+  }
+
+  // ---------- Lançar despesa ou receita (conta, dinheiro, pix…) ----------
   function abrirLancamento(tipoInicial, item) {
+    if (item && ehCartao(item)) { abrirCompraCartao(item.cartao_id, item); return; }
     const editar = !!item;
     item = item || {};
     let tipo = item.tipo || tipoInicial || 'despesa';
-    abrirFolha(editar ? 'Editar lançamento' : 'Novo lançamento', (c) => {
+    let aPagar = editar ? previsto(item) : false;
+    abrirFolha(editar ? 'Editar lançamento' : (tipo === 'receita' ? 'Nova receita' : 'Nova despesa'), (c) => {
       const f = el('form', 'formulario'); f.noValidate = true;
-      f.appendChild(segmentado(TIPOS, tipo, (v) => { tipo = v; montarOpcoes(); }));
+      f.appendChild(segmentado(TIPOS, tipo, (v) => { tipo = v; montar(); }));
+      const sit = el('div'); f.appendChild(sit);
       const valor = campo(f, 'Valor (R$)', 'input', { inputmode: 'decimal', placeholder: '0,00', autocomplete: 'off', required: '' }, valorParaCampo(item.valor));
       const duas = el('div', 'duas'); f.appendChild(duas);
       const dia = campo(duas, 'Data', 'input', { type: 'date', required: '' }, item.dia || hoje());
       const cat = campo(duas, 'Categoria', 'select', {});
-      const desc = campo(f, 'Descrição', 'input', { maxlength: 60, placeholder: 'ex.: Mercado', autocomplete: 'off' }, item.descricao);
-      const meio = campo(f, 'Conta ou cartão', 'select', {});
+      const desc = campo(f, 'Descrição', 'input', { maxlength: 60, placeholder: 'ex.: Conta de luz', autocomplete: 'off' }, item.descricao);
+      const conta = campo(f, 'Conta', 'select', {});
+      const repetir = campo(f, 'Repetir nos próximos meses', 'select', { opcoes: [['0', 'Não repetir']].concat([2, 3, 4, 6, 12].map((n) => [String(n - 1), 'Por ' + n + ' meses (este e mais ' + (n - 1) + ')'])) });
       const obs = campo(f, 'Observação (opcional)', 'input', { maxlength: 120, autocomplete: 'off' }, item.obs);
       const dica = el('div', 'muted pequeno dica-campo'); f.appendChild(dica);
 
-      function montarOpcoes() {
+      function montar() {
+        sit.innerHTML = '';
+        sit.appendChild(segmentado(tipo === 'receita' ? [['0', 'Já recebida'], ['1', 'A receber']] : [['0', 'Já paga'], ['1', 'A pagar']], aPagar ? '1' : '0', (v) => { aPagar = v === '1'; montar(); }));
+        valor.previousSibling.textContent = aPagar ? 'Valor previsto (R$)' : 'Valor (R$)';
+        dia.previousSibling.textContent = aPagar ? 'Vencimento' : 'Data';
+        conta.previousSibling.textContent = aPagar ? (tipo === 'receita' ? 'Conta onde vai cair (se souber)' : 'Conta do débito (se souber)') : (tipo === 'receita' ? 'Conta onde caiu' : 'Conta de onde saiu');
+        repetir.closest('label').classList.toggle('escondido', editar || !aPagar);
         const catAtual = cat.value || item.categoria_id || '';
         cat.innerHTML = '';
         const cats = estado.categorias.filter((x) => x.tipo === tipo).sort((a, b) => ordenarNome(a, b, (x) => x.nome));
         cat.appendChild(Object.assign(el('option', '', '—'), { value: '' }));
         cats.forEach((x) => cat.appendChild(Object.assign(el('option', '', x.nome), { value: x.id })));
-        if (catAtual && !cats.some((x) => x.id === catAtual) && item.categoria_id === catAtual && item.tipo === tipo) {
-          cat.appendChild(Object.assign(el('option', '', item.categoria + ' (apagada)'), { value: catAtual }));
-        }
-        cat.value = cats.some((x) => x.id === catAtual) || (item.categoria_id === catAtual && item.tipo === tipo) ? catAtual : '';
-
-        const meioAtual = meio.value || (item.meio ? item.meio + ':' + (item.meio === 'cartao' ? item.cartao_id : item.conta_id) : '');
-        meio.innerHTML = '';
-        meio.appendChild(Object.assign(el('option', '', '—'), { value: '' }));
-        const gC = el('optgroup'); gC.label = 'Contas';
-        estado.contas.slice().sort(CADASTROS['cad-conta'].ordem).forEach((x) => gC.appendChild(Object.assign(el('option', '', nomeConta(x)), { value: 'conta:' + x.id })));
-        if (gC.children.length) meio.appendChild(gC);
-        if (tipo === 'despesa') {
-          const gK = el('optgroup'); gK.label = 'Cartões';
-          estado.cartoes.slice().sort(CADASTROS['cad-cartao'].ordem).forEach((x) => gK.appendChild(Object.assign(el('option', '', nomeCartao(x)), { value: 'cartao:' + x.id })));
-          if (gK.children.length) meio.appendChild(gK);
-        }
-        if (meioAtual && !meio.querySelector('option[value="' + meioAtual + '"]') && editar && item.meio_nome) {
-          meio.appendChild(Object.assign(el('option', '', item.meio_nome + ' (apagado)'), { value: meioAtual }));
-        }
-        meio.value = meio.querySelector('option[value="' + meioAtual + '"]') ? meioAtual : '';
-        dica.textContent = !estado.contas.length && !estado.cartoes.length ? 'Dica: cadastre suas contas e cartões no Início › Cadastro para escolher aqui.' : '';
+        const antiga = editar && item.categoria_id === catAtual && item.tipo === tipo && !cats.some((x) => x.id === catAtual) && catAtual;
+        if (antiga) cat.appendChild(Object.assign(el('option', '', (item.categoria || 'Categoria') + ' (apagada)'), { value: catAtual }));
+        cat.value = cats.some((x) => x.id === catAtual) || antiga ? catAtual : '';
+        opcoesContas(conta, conta.value || item.conta_id || (aPagar ? '' : pref('ultima_conta', '')), aPagar ? 'Ainda não sei' : 'Dinheiro / nenhuma conta');
+        dica.textContent = aPagar ? 'Quando debitar (ou cair), toque no lançamento e em Confirmar para ajustar o valor e a conta. Só então ele mexe no saldo.'
+          : !estado.contas.length ? 'Dica: cadastre suas contas no Início › Cadastro para acompanhar o saldo.' : '';
       }
-      montarOpcoes();
+      montar();
 
       const botoes = el('div', 'form-botoes espaco-cima');
       if (editar) {
         const apagar = el('button', 'cinza perigo', 'Apagar'); apagar.type = 'button';
         apagar.onclick = () => {
-          if (!confirm('Apagar este lançamento de ' + reais(item.valor) + '?')) return;
+          const futuros = item.serie_id ? estado.lancamentos.filter((x) => x.serie_id === item.serie_id && x.id !== item.id && previsto(x) && x.dia > item.dia) : [];
+          if (futuros.length && confirm('Apagar também os ' + futuros.length + ' próximos meses previstos desta despesa? (Cancelar = apagar só este)')) {
+            emLoteDe(() => futuros.forEach((x) => remover('Lancamentos', x.id)));
+          } else if (!futuros.length && !confirm('Apagar este lançamento de ' + reais(item.valor) + '?')) return;
           remover('Lancamentos', item.id); fecharFolha(); salvou('Lançamento apagado');
         };
         botoes.appendChild(apagar);
+        if (previsto(item)) {
+          const conf = el('button', 'cinza', 'Confirmar'); conf.type = 'button';
+          conf.onclick = () => abrirConfirmar(item);
+          botoes.appendChild(conf);
+        }
       }
       const ok = el('button', 'primario', editar ? 'Salvar' : 'Lançar'); ok.type = 'submit'; botoes.appendChild(ok);
       f.appendChild(botoes);
@@ -728,19 +817,211 @@
         const v = lerValor(valor.value);
         if (!(v > 0)) { avisar('Informe um valor maior que zero'); valor.focus(); return; }
         if (!/^\d{4}-\d{2}-\d{2}$/.test(dia.value)) { avisar('Informe a data'); dia.focus(); return; }
-        const [m, mid] = meio.value ? meio.value.split(':') : ['', ''];
         const ct = categoriaPorId(cat.value);
-        const novo = {
-          id: editar ? item.id : novoId(), dia: dia.value, tipo, descricao: desc.value.trim(), valor: v,
+        const base = {
+          tipo, descricao: desc.value.trim(), valor: v,
           categoria_id: cat.value, categoria: ct ? ct.nome : (cat.value === item.categoria_id ? item.categoria : ''),
-          meio: m, conta_id: m === 'conta' ? mid : '', cartao_id: m === 'cartao' ? mid : '', meio_nome: '',
-          obs: obs.value.trim(), registrado_em: new Date().toISOString(),
+          meio: conta.value ? 'conta' : '', conta_id: conta.value, cartao_id: '', obs: obs.value.trim(),
+          status: aPagar ? 'previsto' : 'pago', pago_em: aPagar ? '' : (editar && item.pago_em ? item.pago_em : dia.value),
+          valor_previsto: aPagar ? v : (item.valor_previsto || ''), fatura: '', compra_id: '', parcela: '', parcelas: '',
+          serie_id: item.serie_id || '', registrado_em: new Date().toISOString(),
         };
+        if (!aPagar && base.pago_em !== dia.value) base.pago_em = dia.value;
+        const novo = Object.assign({ id: editar ? item.id : novoId(), dia: dia.value }, base);
         novo.meio_nome = nomeMeio(novo) || '';
-        if (editar) substituirVarios('Lancamentos', [novo]); else registrar('Lancamentos', novo);
+        if (!aPagar && conta.value) definirPref('ultima_conta', conta.value);
+        const extras = Number(repetir.value) || 0;
+        if (editar) substituirVarios('Lancamentos', [novo]);
+        else if (extras) {
+          novo.serie_id = novoId();
+          emLoteDe(() => {
+            registrar('Lancamentos', novo);
+            for (let i = 1; i <= extras; i++) {
+              const ym = somaMes(dia.value.slice(0, 7), i);
+              registrar('Lancamentos', Object.assign({}, novo, { id: novoId(), dia: diaNoMes(ym, dia.value.slice(8, 10)) }));
+            }
+          });
+        } else registrar('Lancamentos', novo);
         if (secao === 'lancamentos') mesTela = novo.dia.slice(0, 7);
         fecharFolha();
-        salvou((tipo === 'receita' ? 'Receita ' : 'Despesa ') + reais(v) + (editar ? ' salva' : ' lançada'));
+        salvou((tipo === 'receita' ? 'Receita ' : 'Despesa ') + reais(v) + (editar ? ' salva' : aPagar ? ' prevista' + (extras ? ' por ' + (extras + 1) + ' meses' : '') : ' lançada'));
+      };
+      c.appendChild(f);
+      if (!editar) setTimeout(() => valor.focus(), 80);
+    });
+  }
+
+  // confirmar um previsto: o valor certo, a data e a conta em que debitou (ou caiu). A partir daí entra no saldo.
+  function abrirConfirmar(l) {
+    const rec = l.tipo === 'receita';
+    abrirFolha(rec ? 'Confirmar recebimento' : 'Confirmar pagamento', (c) => {
+      c.appendChild(el('p', 'muted pequeno', (l.descricao || nomeCategoria(l)) + ' · previsto ' + reais(l.valor_previsto || l.valor) + ' para ' + diaCurto(l.dia) + '.'));
+      const f = el('form', 'formulario'); f.noValidate = true;
+      const valor = campo(f, rec ? 'Valor recebido (R$)' : 'Valor debitado (R$)', 'input', { inputmode: 'decimal', autocomplete: 'off' }, valorParaCampo(l.valor));
+      const data = campo(f, rec ? 'Data em que caiu' : 'Data do débito', 'input', { type: 'date' }, l.dia <= hoje() ? l.dia : hoje());
+      const conta = campo(f, rec ? 'Conta onde caiu' : 'Conta do débito', 'select', {});
+      opcoesContas(conta, l.conta_id || pref('ultima_conta', ''), 'Dinheiro / nenhuma conta');
+      const ok = el('button', 'primario largo espaco-cima', 'Confirmar'); ok.type = 'submit'; f.appendChild(ok);
+      f.onsubmit = (e) => {
+        e.preventDefault();
+        const v = lerValor(valor.value);
+        if (!(v > 0)) { avisar('Informe o valor'); valor.focus(); return; }
+        const novo = Object.assign({}, l, { valor: v, valor_previsto: l.valor_previsto || l.valor, pago_em: data.value || hoje(), status: 'pago',
+          meio: conta.value ? 'conta' : '', conta_id: conta.value, registrado_em: new Date().toISOString() });
+        novo.meio_nome = nomeMeio(novo) || '';
+        if (conta.value) definirPref('ultima_conta', conta.value);
+        substituirVarios('Lancamentos', [novo]);
+        fecharFolha(); salvou((rec ? 'Recebimento' : 'Pagamento') + ' de ' + reais(v) + ' confirmado');
+      };
+      c.appendChild(f);
+    });
+  }
+
+  // ---------- Compra no cartão (com parcelas) ----------
+  // Parcela "3 de 4" na fatura escolhida: as parcelas 1 e 2 vão para as duas faturas anteriores (já confirmadas)
+  // e a 4 para a fatura seguinte, como prevista (para conferir quando a fatura fechar).
+  function opcoesFatura(sel, cartao, atual) {
+    sel.innerHTML = '';
+    if (!cartao) { sel.appendChild(Object.assign(el('option', '', 'Escolha o cartão'), { value: '' })); return; }
+    const ab = faturaAberta(cartao);
+    const meses = []; for (let i = -6; i <= 3; i++) meses.push(somaMes(ab, i));
+    if (atual && meses.indexOf(atual) < 0) meses.push(atual);
+    meses.sort().forEach((m) => {
+      const st = statusFatura(cartao.id, m);
+      const txt = mesCurto(m) + ' · vence ' + diaCurto(vencimentoFatura(cartao, m)) + (m === ab ? ' · em aberto' : st === 'fechada' ? ' · fechada' : st === 'paga' ? ' · paga' : '');
+      sel.appendChild(Object.assign(el('option', '', txt), { value: m }));
+    });
+    sel.value = atual && meses.indexOf(atual) >= 0 ? atual : ab;
+  }
+
+  function abrirCompraCartao(cartaoId, item) {
+    const editar = !!item;
+    item = item || {};
+    if (!estado.cartoes.length) { avisar('Cadastre um cartão primeiro'); irPara('cad-cartao'); return; }
+    let tipo = item.tipo || 'despesa';
+    let comoTotal = false;
+    abrirFolha(editar ? 'Editar compra no cartão' : 'Compra no cartão', (c) => {
+      const f = el('form', 'formulario'); f.noValidate = true;
+      const cart = campo(f, 'Cartão', 'select', { opcoes: cartoesOrdenados().map((x) => [x.id, nomeCartao(x)]) },
+        item.cartao_id || cartaoId || pref('ultimo_cartao', '') || cartoesOrdenados()[0].id);
+      if (!cartaoPorId(cart.value)) cart.value = cartoesOrdenados()[0].id;
+      const duas = el('div', 'duas'); f.appendChild(duas);
+      const dia = campo(duas, 'Data da compra', 'input', { type: 'date', required: '' }, item.dia || hoje());
+      const cat = campo(duas, 'Categoria', 'select', {});
+      const desc = campo(f, 'Descrição', 'input', { maxlength: 60, placeholder: 'ex.: Farmácia', autocomplete: 'off' }, item.descricao);
+      // parcela atual / total
+      const parc = el('div', 'duas'); f.appendChild(parc);
+      const pAt = campo(parc, 'Parcela atual', 'input', { type: 'number', inputmode: 'numeric', min: 1, max: 48 }, item.parcela || 1);
+      const pTot = campo(parc, 'Total de parcelas', 'input', { type: 'number', inputmode: 'numeric', min: 1, max: 48 }, item.parcelas || 1);
+      const segValor = el('div'); f.appendChild(segValor);
+      const valor = campo(f, 'Valor da parcela (R$)', 'input', { inputmode: 'decimal', placeholder: '0,00', autocomplete: 'off', required: '' }, valorParaCampo(item.valor));
+      const fat = campo(f, 'Fatura desta parcela', 'select', {});
+      const obs = campo(f, 'Observação (opcional)', 'input', { maxlength: 120, autocomplete: 'off' }, item.obs);
+      const resumoBox = el('div', 'resumo-parcelas'); f.appendChild(resumoBox);
+      let est = null;
+      if (editar) {
+        const lbl = el('label', 'marcar'); est = el('input'); est.type = 'checkbox'; est.checked = !previsto(item);
+        lbl.appendChild(est); lbl.appendChild(document.createTextNode(' Já apareceu na fatura (confirmada)')); f.insertBefore(lbl, obs.closest('label'));
+        [pAt, pTot].forEach((x) => { x.disabled = true; });
+      }
+      const tipoBox = el('label', 'marcar'); const estorno = el('input'); estorno.type = 'checkbox'; estorno.checked = tipo === 'receita';
+      tipoBox.appendChild(estorno); tipoBox.appendChild(document.createTextNode(' É estorno ou crédito (abate da fatura)')); f.insertBefore(tipoBox, obs.closest('label'));
+      estorno.onchange = () => { tipo = estorno.checked ? 'receita' : 'despesa'; montarCats(); atualizar(); };
+
+      function montarCats() {
+        const catAtual = cat.value || item.categoria_id || '';
+        cat.innerHTML = '';
+        const cats = estado.categorias.filter((x) => x.tipo === tipo).sort((a, b) => ordenarNome(a, b, (x) => x.nome));
+        cat.appendChild(Object.assign(el('option', '', '—'), { value: '' }));
+        cats.forEach((x) => cat.appendChild(Object.assign(el('option', '', x.nome), { value: x.id })));
+        cat.value = cats.some((x) => x.id === catAtual) ? catAtual : '';
+      }
+      montarCats();
+      opcoesFatura(fat, cartaoPorId(cart.value), item.fatura || '');
+      cart.onchange = () => { opcoesFatura(fat, cartaoPorId(cart.value), ''); atualizar(); };
+
+      const nAt = () => Math.max(1, Math.round(Number(pAt.value) || 1));
+      const nTot = () => Math.max(nAt(), Math.round(Number(pTot.value) || 1));
+      function valores() {
+        const v = lerValor(valor.value); const n = nTot();
+        if (!(v > 0)) return null;
+        if (!comoTotal || editar) return Array(n).fill(v);
+        const cent = Math.round(v * 100); const b = Math.floor(cent / n);
+        return Array.from({ length: n }, (x, i) => (b + (i < cent - b * n ? 1 : 0)) / 100); // os centavos que sobram vão nas primeiras
+      }
+      function atualizar() {
+        const n = nTot();
+        segValor.innerHTML = '';
+        if (n > 1 && !editar) segValor.appendChild(segmentado([['p', 'Valor da parcela'], ['t', 'Valor total']], comoTotal ? 't' : 'p', (v) => { comoTotal = v === 't'; atualizar(); }));
+        valor.previousSibling.textContent = n > 1 && comoTotal && !editar ? 'Valor total da compra (R$)' : 'Valor da parcela (R$)';
+        resumoBox.innerHTML = '';
+        const vs = valores(); const F = fat.value;
+        if (editar || n < 2 || !vs || !F) return;
+        const k = nAt();
+        const linhas = [];
+        for (let i = 1; i <= n; i++) {
+          const m = somaMes(F, i - k);
+          linhas.push([i + '/' + n, mesCurto(m), reais(vs[i - 1]), i > k ? 'prevista' : i === k ? 'esta fatura' : 'já confirmada']);
+        }
+        const t = el('table', 'tabela'); const tb = el('tbody');
+        linhas.forEach((r) => { const tr = el('tr'); r.forEach((x, j) => tr.appendChild(el('td', j === 2 ? 'num' : j === 3 ? 'muted' : '', x))); tb.appendChild(tr); });
+        t.appendChild(tb);
+        resumoBox.appendChild(el('div', 'sub-rotulo', 'Como fica'));
+        resumoBox.appendChild(t);
+        resumoBox.appendChild(el('div', 'muted pequeno', 'Parcelas anteriores entram nas faturas passadas. As próximas ficam previstas até você conferir a fatura.'));
+      }
+      [pAt, pTot, valor].forEach((x) => x.addEventListener('input', atualizar));
+      fat.addEventListener('change', atualizar);
+      atualizar();
+
+      const botoes = el('div', 'form-botoes espaco-cima');
+      if (editar) {
+        const apagar = el('button', 'cinza perigo', 'Apagar'); apagar.type = 'button';
+        apagar.onclick = () => {
+          const irmas = item.compra_id ? estado.lancamentos.filter((x) => x.compra_id === item.compra_id && x.id !== item.id) : [];
+          if (irmas.length && confirm('Apagar a compra inteira (' + (irmas.length + 1) + ' parcelas)? Cancelar = escolher apagar só esta parcela.')) {
+            emLoteDe(() => irmas.forEach((x) => remover('Lancamentos', x.id)));
+          } else if (!confirm('Apagar ' + (item.parcelas > 1 ? 'só a parcela ' + item.parcela + '/' + item.parcelas : 'esta compra') + ' de ' + reais(item.valor) + '?')) return;
+          remover('Lancamentos', item.id); fecharFolha(); salvou('Compra apagada');
+        };
+        botoes.appendChild(apagar);
+      }
+      const ok = el('button', 'primario', editar ? 'Salvar' : 'Lançar'); ok.type = 'submit'; botoes.appendChild(ok);
+      f.appendChild(botoes);
+
+      f.onsubmit = (e) => {
+        e.preventDefault();
+        const vs = valores();
+        if (!vs) { avisar('Informe um valor maior que zero'); valor.focus(); return; }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dia.value)) { avisar('Informe a data da compra'); dia.focus(); return; }
+        if (!fat.value) { avisar('Escolha a fatura'); return; }
+        const cartao = cartaoPorId(cart.value);
+        const ct = categoriaPorId(cat.value);
+        const agora = new Date().toISOString();
+        const comum = {
+          dia: dia.value, tipo, descricao: desc.value.trim(), categoria_id: cat.value, categoria: ct ? ct.nome : (cat.value === item.categoria_id ? item.categoria : ''),
+          meio: 'cartao', conta_id: '', cartao_id: cartao.id, meio_nome: nomeCartao(cartao), obs: obs.value.trim(), pago_em: '', valor_previsto: '', serie_id: '', registrado_em: agora,
+        };
+        definirPref('ultimo_cartao', cartao.id);
+        if (editar) {
+          const novo = Object.assign({}, item, comum, { valor: vs[0], fatura: fat.value, status: est.checked ? 'confirmado' : 'previsto' });
+          // descrição, categoria e cartão valem para todas as parcelas da compra
+          const irmas = item.compra_id ? estado.lancamentos.filter((x) => x.compra_id === item.compra_id && x.id !== item.id)
+            .map((x) => Object.assign({}, x, { descricao: comum.descricao, categoria_id: comum.categoria_id, categoria: comum.categoria, cartao_id: comum.cartao_id, meio_nome: comum.meio_nome, tipo, registrado_em: agora })) : [];
+          substituirVarios('Lancamentos', [novo].concat(irmas));
+          fecharFolha(); salvou('Compra salva'); return;
+        }
+        const n = nTot(), k = nAt(), compra = novoId();
+        emLoteDe(() => {
+          for (let i = 1; i <= n; i++) {
+            registrar('Lancamentos', Object.assign({}, comum, {
+              id: novoId(), valor: vs[i - 1], fatura: somaMes(fat.value, i - k), status: i > k ? 'previsto' : 'confirmado',
+              compra_id: n > 1 ? compra : '', parcela: n > 1 ? i : '', parcelas: n > 1 ? n : '',
+            }));
+          }
+        });
+        fecharFolha();
+        salvou('Compra de ' + reais(vs.reduce((a, b) => a + b, 0)) + (n > 1 ? ' em ' + n + 'x' : '') + ' lançada');
       };
       c.appendChild(f);
       if (!editar) setTimeout(() => valor.focus(), 80);
@@ -748,41 +1029,121 @@
   }
   $('h-despesa').onclick = () => abrirLancamento('despesa');
   $('h-receita').onclick = () => abrirLancamento('receita');
+  $('h-cartao').onclick = () => abrirCompraCartao();
   $('l-novo').onclick = () => abrirLancamento(filtroTipo || 'despesa');
+  $('l-novo-cartao').onclick = () => abrirCompraCartao();
 
   function itemLancamento(l, comData) {
     const li = el('li', 'item-clica');
     const t = el('div', 'item-txt');
-    t.appendChild(el('span', 'ml', l.descricao || nomeCategoria(l)));
-    const det = [comData ? diaCurto(l.dia) : '', l.descricao ? nomeCategoria(l) : '', nomeMeio(l)].filter(Boolean).join(' · ');
+    const nome = t.appendChild(el('span', 'ml', l.descricao || nomeCategoria(l)));
+    if (l.parcelas > 1) nome.appendChild(el('span', 'parcela', ' ' + l.parcela + '/' + l.parcelas));
+    if (previsto(l)) nome.appendChild(el('span', 'tag', ehCartao(l) ? 'prevista' : l.tipo === 'receita' ? 'a receber' : 'a pagar'));
+    const det = [comData || previsto(l) ? diaCurto(l.dia) : '', l.descricao ? nomeCategoria(l) : '', nomeMeio(l) + (ehCartao(l) && l.fatura ? ' (fatura ' + mesCurto(l.fatura) + ')' : '')].filter(Boolean).join(' · ');
     if (det) t.appendChild(el('small', '', det));
     li.appendChild(t);
-    li.appendChild(el('span', 'valor ' + (l.tipo === 'receita' ? 'receita' : 'despesa'), (l.tipo === 'receita' ? '+ ' : '− ') + reais(l.valor)));
+    li.appendChild(el('span', 'valor ' + (l.tipo === 'receita' ? 'receita' : 'despesa') + (previsto(l) ? ' prev' : ''), (l.tipo === 'receita' ? '+ ' : '− ') + reais(l.valor)));
     li.onclick = () => abrirLancamento(l.tipo, l);
     return li;
   }
 
   function resumo(box, t) {
     box.innerHTML = '';
-    [['Receitas', t.receita, 'receita'], ['Despesas', t.despesa, 'despesa'], ['Saldo do mês', t.saldo, t.saldo < 0 ? 'negativo' : 'saldo']].forEach(([rot, v, cls]) => {
-      const d = el('div', 'rm ' + cls); d.appendChild(el('small', '', rot)); d.appendChild(el('b', '', reais(v))); box.appendChild(d);
-    });
+    const cel = (rot, v, cls, prev) => {
+      const d = el('div', 'rm ' + cls); d.appendChild(el('small', '', rot)); d.appendChild(el('b', '', reais(v)));
+      if (prev) d.appendChild(el('small', 'rm-prev', prev));
+      box.appendChild(d);
+    };
+    cel('Receitas', t.receita, 'receita', t.receitaPrev ? '+ ' + reais(t.receitaPrev) + ' a receber' : '');
+    cel('Despesas', t.despesa, 'despesa', t.despesaPrev ? '+ ' + reais(t.despesaPrev) + ' a pagar' : '');
+    cel('Saldo do mês', t.saldo, t.saldo < 0 ? 'negativo' : 'saldo', t.saldoPrev !== t.saldo ? 'previsto no fim do mês: ' + reais(t.saldoPrev) : '');
   }
 
   // ---------- Início ----------
   function desenharHome() {
     const ym = hoje().slice(0, 7);
+    // saldo nas contas
+    const cb = $('h-contas'); cb.innerHTML = '';
+    $('h-rot-contas').classList.toggle('escondido', !estado.contas.length);
+    cb.classList.toggle('escondido', !estado.contas.length);
+    let soma = 0;
+    const ul = el('ul');
+    contasOrdenadas().forEach((c) => {
+      const s = saldoConta(c); soma += s;
+      const li = el('li', 'item-clica'); const t = el('div', 'item-txt'); t.appendChild(el('span', 'ml', nomeConta(c)));
+      li.appendChild(t); li.appendChild(el('span', 'valor' + (s < 0 ? ' negativo' : ''), reais(s)));
+      li.onclick = () => { contaFiltro = c.id; irPara('lancamentos'); };
+      ul.appendChild(li);
+    });
+    if (estado.contas.length > 1) { const li = el('li', 'total-linha'); li.appendChild(el('span', '', 'Total')); li.appendChild(el('b', 'valor' + (soma < 0 ? ' negativo' : ''), reais(soma))); ul.appendChild(li); }
+    cb.appendChild(ul);
+
+    // a pagar, a receber e faturas para conferir (vencidos e dos próximos 10 dias)
+    const lim = iso(new Date(Date.now() + 10 * 86400000));
+    const pend = estado.lancamentos.filter((l) => !ehCartao(l) && previsto(l) && l.dia <= lim).sort((a, b) => (a.dia < b.dia ? -1 : 1));
+    const pb = $('h-pendentes'); pb.innerHTML = '';
+    const pul = el('ul');
+    estado.cartoes.forEach((c) => {
+      // faturas fechadas sem pagamento
+      estado.faturas.filter((f) => f.cartao_id === c.id && f.status === 'fechada').forEach((f) => {
+        const li = el('li', 'item-clica'); const t = el('div', 'item-txt');
+        const nm = t.appendChild(el('span', 'ml', 'Fatura ' + nomeCartao(c))); nm.appendChild(el('span', 'tag', 'a pagar'));
+        t.appendChild(el('small', '', mesCurto(f.mes) + ' · vence ' + diaCurto(vencimentoFatura(c, f.mes))));
+        li.appendChild(t); li.appendChild(el('span', 'valor prev', '− ' + reais(f.valor_fechado)));
+        li.onclick = () => { faturaTela = { cartao: c.id, mes: f.mes }; irPara('faturas'); };
+        pul.appendChild(li);
+      });
+      // fatura em aberto que já venceu: hora de fechar
+      const ab = faturaAberta(c);
+      if (vencimentoFatura(c, ab) <= lim) {
+        const tf = totalFatura(c.id, ab);
+        const li = el('li', 'item-clica'); const t = el('div', 'item-txt');
+        const nm = t.appendChild(el('span', 'ml', 'Fatura ' + nomeCartao(c))); nm.appendChild(el('span', 'tag', 'conferir'));
+        t.appendChild(el('small', '', mesCurto(ab) + ' · vence ' + diaCurto(vencimentoFatura(c, ab)) + ' · feche quando o banco fechar'));
+        li.appendChild(t); li.appendChild(el('span', 'valor prev', '− ' + reais(tf.confirmado + tf.previsto)));
+        li.onclick = () => { faturaTela = { cartao: c.id, mes: ab }; irPara('faturas'); };
+        pul.appendChild(li);
+      }
+    });
+    pend.forEach((l) => {
+      const li = itemLancamento(l, true);
+      if (l.dia < hoje()) li.classList.add('atrasado');
+      li.onclick = () => abrirConfirmar(l);
+      pul.appendChild(li);
+    });
+    $('h-rot-pend').classList.toggle('escondido', !pul.children.length);
+    pb.classList.toggle('escondido', !pul.children.length);
+    pb.appendChild(pul);
+    if (pend.length) pb.appendChild(el('div', 'muted pequeno legenda', 'Toque num item para confirmar o valor e a conta quando debitar ou cair.'));
+
+    // cartões: fatura em aberto
+    const kb = $('h-cartoes'); kb.innerHTML = '';
+    $('h-rot-cartoes').classList.toggle('escondido', !estado.cartoes.length);
+    kb.classList.toggle('escondido', !estado.cartoes.length);
+    const kul = el('ul');
+    cartoesOrdenados().forEach((c) => {
+      const ab = faturaAberta(c); const tf = totalFatura(c.id, ab);
+      const li = el('li', 'item-clica'); const t = el('div', 'item-txt'); t.appendChild(el('span', 'ml', nomeCartao(c)));
+      t.appendChild(el('small', '', 'Fatura ' + mesCurto(ab) + ' em aberto · vence ' + diaCurto(vencimentoFatura(c, ab)) + (tf.previsto ? ' · ' + reais(tf.previsto) + ' previstos' : '')));
+      li.appendChild(t); li.appendChild(el('span', 'valor', reais(tf.confirmado)));
+      li.onclick = () => { faturaTela = { cartao: c.id, mes: ab }; irPara('faturas'); };
+      kul.appendChild(li);
+    });
+    kb.appendChild(kul);
+
     $('h-rot-mes').textContent = nomeMes(ym);
     resumo($('h-resumo'), totais(doMes(ym)));
-    const ul = $('h-ultimos'); ul.innerHTML = '';
-    const ult = estado.lancamentos.slice().sort(ordemLanc).slice(0, 5);
-    if (!ult.length) ul.appendChild(el('li', 'vazio', 'Nenhum lançamento ainda. Toque em Despesa ou Receita para começar.'));
-    ult.forEach((l) => ul.appendChild(itemLancamento(l, true)));
+    const ulu = $('h-ultimos'); ulu.innerHTML = '';
+    const ult = estado.lancamentos.filter((l) => !previsto(l)).sort((a, b) => (a.registrado_em < b.registrado_em ? 1 : -1))
+      .filter((l, i, a) => !l.compra_id || a.findIndex((x) => x.compra_id === l.compra_id) === i).slice(0, 5);
+    if (!ult.length) ulu.appendChild(el('li', 'vazio', 'Nenhum lançamento ainda. Toque em Despesa, Cartão ou Receita para começar.'));
+    ult.forEach((l) => ulu.appendChild(itemLancamento(l, true)));
   }
 
   // ---------- Tela de lançamentos (por mês) ----------
   let mesTela = hoje().slice(0, 7);
   let filtroTipo = '';
+  let contaFiltro = '';
   $('l-mes-ant').onclick = () => { mesTela = somaMes(mesTela, -1); desenhar(); };
   $('l-mes-prox').onclick = () => { mesTela = somaMes(mesTela, 1); desenhar(); };
   document.querySelectorAll('#l-filtro button').forEach((b) => {
@@ -791,14 +1152,17 @@
 
   function desenharLancamentos() {
     $('l-mes').textContent = nomeMes(mesTela);
-    const doM = doMes(mesTela);
+    const cf = contaPorId(contaFiltro); if (!cf) contaFiltro = '';
+    const fb = $('l-conta-filtro'); fb.innerHTML = ''; fb.classList.toggle('escondido', !cf);
+    if (cf) {
+      fb.appendChild(el('span', '', 'Só ' + nomeConta(cf) + ' · saldo ' + reais(saldoConta(cf))));
+      const x = el('button', 'link', 'Ver tudo'); x.type = 'button'; x.onclick = () => { contaFiltro = ''; desenhar(); }; fb.appendChild(x);
+    }
+    const doM = doMes(mesTela).filter((l) => !contaFiltro || (l.conta_id === contaFiltro && !ehCartao(l)));
     resumo($('l-resumo'), totais(doM));
     const lista = doM.filter((l) => !filtroTipo || l.tipo === filtroTipo).sort(ordemLanc);
     const box = $('l-lista'); box.innerHTML = '';
-    if (!lista.length) {
-      const s = el('section', 'card vazio-card', filtroTipo ? 'Nenhuma ' + filtroTipo + ' neste mês.' : 'Nenhum lançamento neste mês.');
-      box.appendChild(s);
-    }
+    if (!lista.length) box.appendChild(el('section', 'card vazio-card', filtroTipo ? 'Nenhuma ' + filtroTipo + ' neste mês.' : 'Nenhum lançamento neste mês.'));
     let d0 = null, ul = null;
     lista.forEach((l) => {
       if (l.dia !== d0) {
@@ -806,13 +1170,14 @@
         const dt = new Date(l.dia + 'T12:00:00');
         const r = el('div', 'rotulo'); r.appendChild(el('span', '', diaCurto(l.dia) + ' · ' + NOMES_DIA[dt.getDay()]));
         const doDia = totais(lista.filter((x) => x.dia === l.dia));
-        r.appendChild(el('span', 'rot-extra', filtroTipo === 'receita' ? reais(doDia.receita) : filtroTipo === 'despesa' ? reais(doDia.despesa) : 'saldo ' + reais(doDia.saldo)));
+        const sd = doDia.receita + doDia.receitaPrev - doDia.despesa - doDia.despesaPrev;
+        r.appendChild(el('span', 'rot-extra', filtroTipo === 'receita' ? reais(doDia.receita + doDia.receitaPrev) : filtroTipo === 'despesa' ? reais(doDia.despesa + doDia.despesaPrev) : 'saldo ' + reais(sd)));
         box.appendChild(r);
         const s = el('section', 'card card-lista'); ul = el('ul'); s.appendChild(ul); box.appendChild(s);
       }
       ul.appendChild(itemLancamento(l, false));
     });
-    // despesas por categoria no mês
+    // despesas por categoria no mês (pagas e previstas)
     const desp = doM.filter((l) => l.tipo !== 'receita');
     const porCat = {};
     desp.forEach((l) => { const n = nomeCategoria(l); porCat[n] = (porCat[n] || 0) + (Number(l.valor) || 0); });
@@ -829,6 +1194,155 @@
       linha.appendChild(topo);
       const barra = el('i', 'mini-barra larga'); const enche = el('i'); enche.style.width = ((porCat[k] / porCat[cats[0]]) * 100) + '%'; barra.appendChild(enche);
       linha.appendChild(barra); cb.appendChild(linha);
+    });
+  }
+
+  // ---------- Faturas do cartão ----------
+  // Aberta → (você confere com o app do banco) Fechada → (no vencimento, confirma o débito) Paga.
+  let faturaTela = null; // { cartao, mes }
+  function desenharFaturas() {
+    const box = $('f-corpo'); box.innerHTML = '';
+    if (!estado.cartoes.length) {
+      box.appendChild(el('section', 'card vazio-card', 'Nenhum cartão cadastrado.'));
+      const b = el('button', 'primario largo com-icone', 'Cadastrar cartão'); b.type = 'button'; b.onclick = () => irPara('cad-cartao'); box.appendChild(b);
+      return;
+    }
+    let c = faturaTela && cartaoPorId(faturaTela.cartao);
+    if (!c) { c = cartoesOrdenados()[0]; faturaTela = { cartao: c.id, mes: faturaAberta(c) }; }
+    const mes = faturaTela.mes;
+    // escolher cartão
+    if (estado.cartoes.length > 1) {
+      const ch = el('div', 'escolhas filtros');
+      cartoesOrdenados().forEach((x) => {
+        const b = el('button', '', nomeCartao(x)); b.type = 'button'; b.setAttribute('aria-pressed', String(x.id === c.id));
+        b.onclick = () => { faturaTela = { cartao: x.id, mes: faturaAberta(x) }; desenhar(); };
+        ch.appendChild(b);
+      });
+      box.appendChild(ch);
+    }
+    // mês
+    const sel = el('div', 'seletor-dia');
+    const ant = el('button', 'cinza quadradinho', '‹'); ant.type = 'button'; ant.onclick = () => { faturaTela.mes = somaMes(mes, -1); desenhar(); };
+    const prox = el('button', 'cinza quadradinho', '›'); prox.type = 'button'; prox.onclick = () => { faturaTela.mes = somaMes(mes, 1); desenhar(); };
+    const meio = el('div', 'dia-meio'); meio.appendChild(el('b', '', 'Fatura de ' + nomeMes(mes).toLowerCase()));
+    sel.appendChild(ant); sel.appendChild(meio); sel.appendChild(prox); box.appendChild(sel);
+
+    const st = statusFatura(c.id, mes); const reg = faturaReg(c.id, mes); const tf = totalFatura(c.id, mes);
+    const ab = faturaAberta(c);
+    const card = el('section', 'card fatura-topo');
+    const linha1 = el('div', 'fatura-status');
+    linha1.appendChild(el('span', 'tag ' + st, st === 'aberta' ? (mes === ab ? 'em aberto' : mes > ab ? 'futura' : 'aberta') : st));
+    linha1.appendChild(el('span', 'muted', nomeCartao(c) + ' · vence ' + diaCurto(vencimentoFatura(c, mes))));
+    card.appendChild(linha1);
+    const tot = el('div', 'fatura-total'); tot.appendChild(el('b', '', reais(st === 'aberta' ? tf.confirmado + tf.previsto : (reg.valor_fechado || tf.confirmado)))); card.appendChild(tot);
+    const det = [];
+    if (tf.previsto) det.push(reais(tf.confirmado) + ' confirmados + ' + reais(tf.previsto) + ' previstos (' + tf.nPrev + ')');
+    if (st !== 'aberta' && reg.valor_banco) det.push('no banco: ' + reais(reg.valor_banco));
+    if (st === 'paga') { const ct = contaPorId(reg.conta_id); det.push('paga em ' + diaCurto(reg.pago_em) + ' · ' + reais(reg.valor_pago) + (ct ? ' · ' + nomeConta(ct) : '')); }
+    if (det.length) card.appendChild(el('div', 'muted pequeno', det.join(' · ')));
+    const bts = el('div', 'form-botoes espaco-cima');
+    const botao = (txt, cls, fn) => { const b = el('button', cls, txt); b.type = 'button'; b.onclick = fn; bts.appendChild(b); };
+    if (st === 'aberta') botao('Fechar fatura', 'primario', () => abrirFecharFatura(c, mes));
+    if (st === 'fechada') { botao('Reabrir', 'cinza', () => { remover('Faturas', reg.id); salvou('Fatura reaberta'); }); botao('Confirmar pagamento', 'primario', () => abrirPagarFatura(c, mes)); }
+    if (st === 'paga') botao('Desfazer pagamento', 'cinza', () => {
+      if (!confirm('Desfazer o pagamento desta fatura? O valor volta para o saldo da conta.')) return;
+      substituirVarios('Faturas', [Object.assign({}, reg, { status: 'fechada', valor_pago: '', conta_id: '', pago_em: '', registrado_em: new Date().toISOString() })]); salvou('Pagamento desfeito');
+    });
+    card.appendChild(bts);
+    box.appendChild(card);
+
+    const nova = el('button', 'cinza largo com-icone', ''); nova.type = 'button';
+    nova.innerHTML = '<svg><use href="#i-mais"/></svg>Compra neste cartão'; nova.onclick = () => abrirCompraCartao(c.id);
+    box.appendChild(nova);
+
+    const itens = itensFatura(c.id, mes).sort((a, b) => (previsto(a) === previsto(b) ? (a.dia < b.dia ? 1 : -1) : previsto(a) ? -1 : 1));
+    box.appendChild(el('div', 'rotulo', 'Itens (' + itens.length + ')'));
+    const s = el('section', 'card card-lista'); const ul = el('ul'); s.appendChild(ul); box.appendChild(s);
+    if (!itens.length) ul.appendChild(el('li', 'vazio', 'Nenhuma compra nesta fatura.'));
+    itens.forEach((l) => {
+      const li = itemLancamento(l, true);
+      if (previsto(l)) {
+        const ok = el('button', 'cinza pequeno-btn', 'Veio'); ok.type = 'button'; ok.title = 'Confirmar que apareceu na fatura';
+        ok.onclick = (e) => { e.stopPropagation(); substituirVarios('Lancamentos', [Object.assign({}, l, { status: 'confirmado', registrado_em: new Date().toISOString() })]); salvou('Parcela confirmada'); };
+        li.appendChild(ok);
+      }
+      ul.appendChild(li);
+    });
+    box.appendChild(el('div', 'muted pequeno legenda', 'Lance as compras ao longo do mês. Quando o banco fechar a fatura, compare o total com o app do banco e toque em Fechar fatura. ' +
+      'Itens previstos (parcelas futuras) precisam ser conferidos: toque em Veio quando aparecerem. No vencimento, confirme o débito na conta.'));
+  }
+
+  function abrirFecharFatura(c, mes) {
+    const itens = itensFatura(c.id, mes);
+    const prev = itens.filter(previsto);
+    const tf = totalFatura(c.id, mes);
+    abrirFolha('Fechar fatura de ' + mesCurto(mes), (box) => {
+      box.appendChild(el('p', 'muted pequeno', 'Compare com o total que o app do banco mostra. Se faltar algo, lance antes de fechar.'));
+      const f = el('form', 'formulario'); f.noValidate = true;
+      const marcas = [];
+      if (prev.length) {
+        f.appendChild(el('div', 'sub-rotulo', 'Previstos: vieram nesta fatura?'));
+        prev.forEach((l) => {
+          const lb = el('label', 'marcar'); const ch = el('input'); ch.type = 'checkbox'; ch.checked = true;
+          lb.appendChild(ch); lb.appendChild(document.createTextNode(' ' + (l.descricao || nomeCategoria(l)) + (l.parcelas > 1 ? ' ' + l.parcela + '/' + l.parcelas : '') + ' · ' + reais(l.valor)));
+          f.appendChild(lb); marcas.push([ch, l]); ch.onchange = calc;
+        });
+        f.appendChild(el('div', 'muted pequeno', 'Os desmarcados passam para a próxima fatura, ainda previstos.'));
+      }
+      const totBox = el('div', 'fatura-total espaco-cima'); f.appendChild(totBox);
+      const banco = campo(f, 'Total no app do banco (opcional)', 'input', { inputmode: 'decimal', placeholder: '0,00', autocomplete: 'off' });
+      const dif = el('div', 'muted pequeno'); f.appendChild(dif);
+      function total() {
+        let t = tf.confirmado;
+        marcas.forEach(([ch, l]) => { if (ch.checked) t += (Number(l.valor) || 0) * (l.tipo === 'receita' ? -1 : 1); });
+        return Math.round(t * 100) / 100;
+      }
+      function calc() {
+        const t = total();
+        totBox.innerHTML = ''; totBox.appendChild(el('small', 'muted', 'Total no G+iro')); totBox.appendChild(el('b', '', reais(t)));
+        const vb = lerValor(banco.value);
+        dif.className = 'muted pequeno';
+        if (banco.value.trim() && vb >= 0) {
+          const d = Math.round((vb - t) * 100) / 100;
+          dif.textContent = d === 0 ? '✓ Bateu com o banco.' : d > 0 ? 'Faltam ' + reais(d) + ' no G+iro: procure o que não foi lançado.' : 'O G+iro tem ' + reais(-d) + ' a mais que o banco.';
+          if (d !== 0) dif.className = 'pequeno alerta-dif';
+        } else dif.textContent = '';
+      }
+      banco.addEventListener('input', calc); calc();
+      const ok = el('button', 'primario largo espaco-cima', 'Fechar fatura'); ok.type = 'submit'; f.appendChild(ok);
+      f.onsubmit = (e) => {
+        e.preventDefault();
+        const t = total(); const vb = banco.value.trim() ? lerValor(banco.value) : '';
+        if (vb !== '' && vb !== t && !confirm('O total do G+iro (' + reais(t) + ') é diferente do banco (' + reais(vb) + '). Fechar mesmo assim?')) return;
+        const agora = new Date().toISOString();
+        const mudar = marcas.map(([ch, l]) => (ch.checked ? Object.assign({}, l, { status: 'confirmado', registrado_em: agora }) : Object.assign({}, l, { fatura: somaMes(mes, 1), registrado_em: agora })));
+        if (mudar.length) substituirVarios('Lancamentos', mudar);
+        registrar('Faturas', { id: idFatura(c.id, mes), cartao_id: c.id, mes, status: 'fechada', valor_fechado: t, valor_banco: vb, fechada_em: hoje(),
+          valor_pago: '', conta_id: '', pago_em: '', registrado_em: agora });
+        fecharFolha(); salvou('Fatura de ' + mesCurto(mes) + ' fechada: ' + reais(t));
+      };
+      box.appendChild(f);
+    });
+  }
+
+  function abrirPagarFatura(c, mes) {
+    const reg = faturaReg(c.id, mes);
+    abrirFolha('Pagamento da fatura de ' + mesCurto(mes), (box) => {
+      box.appendChild(el('p', 'muted pequeno', 'Confira no extrato se o débito aconteceu e em qual conta.'));
+      const f = el('form', 'formulario'); f.noValidate = true;
+      const valor = campo(f, 'Valor pago (R$)', 'input', { inputmode: 'decimal', autocomplete: 'off' }, valorParaCampo(reg.valor_fechado));
+      const venc = vencimentoFatura(c, mes);
+      const data = campo(f, 'Data do débito', 'input', { type: 'date' }, venc <= hoje() ? venc : hoje());
+      const conta = campo(f, 'Conta do débito', 'select', {}); opcoesContas(conta, c.conta_id, 'Nenhuma conta cadastrada');
+      const ok = el('button', 'primario largo espaco-cima', 'Confirmar pagamento'); ok.type = 'submit'; f.appendChild(ok);
+      f.onsubmit = (e) => {
+        e.preventDefault();
+        const v = lerValor(valor.value);
+        if (!(v >= 0)) { avisar('Informe o valor pago'); valor.focus(); return; }
+        substituirVarios('Faturas', [Object.assign({}, reg, { status: 'paga', valor_pago: v, conta_id: conta.value, pago_em: data.value || hoje(), registrado_em: new Date().toISOString() })]);
+        fecharFolha(); salvou('Fatura paga: ' + reais(v));
+      };
+      box.appendChild(f);
     });
   }
 
@@ -962,6 +1476,7 @@
     desenharAlertaBackup();
     if (secao === 'home') desenharHome();
     else if (secao === 'lancamentos') desenharLancamentos();
+    else if (secao === 'faturas') desenharFaturas();
     else if (secao === 'perfil') desenharPerfil();
     else if (CADASTROS[secao]) desenharCadastro();
   }
