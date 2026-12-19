@@ -732,3 +732,9 @@ li > button.pequeno-btn { padding: 6px 12px; font-size: 13px; margin-left: 4px; 
 .tres-botoes button { flex: 1; padding: 12px 6px; margin: 0; }
 #l-conta-filtro { margin-bottom: 12px; }
 label.marcar { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+/* 0.3.0: tipos de despesa, investimento e financiamentos */
+.escolha-despesa { padding: 0; }
+.escolha-despesa button.modulo { width: 100%; background: none; text-align: left; color: var(--text); padding: 14px 4px; border-radius: 0; font: inherit; }
+.escolha-despesa button.modulo:active { background: var(--card-2); }
+.rm.investido { grid-column: 1 / -1; }
+.rm.investido b { color: var(--text); }

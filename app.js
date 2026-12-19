@@ -19,7 +19,7 @@
 (function () {
   'use strict';
 
-  const VERSAO = '0.2.2';
+  const VERSAO = '0.3.0';
 
   // app travado sem zoom (o iOS ignora user-scalable=no no Safari, então bloqueia o gesto de pinça aqui)
   ['gesturestart', 'gesturechange', 'gestureend'].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
@@ -29,7 +29,8 @@
   const NOME_PLANILHA = 'Giro - dados';
   const TABELAS = {
     // contas bancárias. saldo_inicial = saldo da conta no dia saldo_desde (o app soma o que acontece a partir dele)
-    Contas: ['id', 'apelido', 'banco', 'agencia', 'conta', 'registrado_em', 'saldo_inicial', 'saldo_desde'],
+    // tipo = corrente (vazio nas linhas antigas) | investimento
+    Contas: ['id', 'apelido', 'banco', 'agencia', 'conta', 'registrado_em', 'saldo_inicial', 'saldo_desde', 'tipo'],
     // cartões: só os 4 últimos dígitos (nunca o número inteiro). vencimento = dia do mês (1 a 31). conta_id = conta onde a fatura é debitada
     Cartoes: ['id', 'apelido', 'bandeira', 'final', 'vencimento', 'registrado_em', 'conta_id'],
     // tipo = despesa | receita
@@ -42,17 +43,22 @@
     // valor_previsto = valor estimado antes de confirmar. fatura = mês do vencimento da fatura (AAAA-MM).
     // compra_id junta as parcelas de uma compra (parcela de parcelas). serie_id junta os meses de uma despesa que se repete.
     Lancamentos: ['id', 'dia', 'tipo', 'descricao', 'valor', 'categoria_id', 'categoria', 'meio', 'conta_id', 'cartao_id', 'meio_nome', 'obs', 'registrado_em',
-      'status', 'pago_em', 'valor_previsto', 'fatura', 'compra_id', 'parcela', 'parcelas', 'serie_id'],
+      'status', 'pago_em', 'valor_previsto', 'fatura', 'compra_id', 'parcela', 'parcelas', 'serie_id',
+      // natureza: vazio = despesa/receita comum | investimento (sai de conta_id e entra em destino_id) | financiamento (parcela de financiamento_id)
+      'natureza', 'destino_id', 'financiamento_id'],
     // uma linha por fatura fechada ou paga (id = fat-<cartão>-<mês>); fatura sem linha = aberta.
     // status = fechada | paga. valor_banco = valor que a pessoa viu no app do banco (para comparar)
     Faturas: ['id', 'cartao_id', 'mes', 'status', 'valor_fechado', 'valor_banco', 'fechada_em', 'valor_pago', 'conta_id', 'pago_em', 'registrado_em'],
+    // empréstimos, financiamentos e consórcios. saldo_inicial = saldo devedor no dia saldo_desde, quando a parcela parcela_inicial ainda estava por pagar.
+    // saldo devedor = saldo_inicial − parcelas pagas (validadas) a partir de parcela_inicial
+    Financiamentos: ['id', 'nome', 'tipo', 'credor', 'saldo_inicial', 'saldo_desde', 'parcela_inicial', 'parcelas', 'valor_parcela', 'vencimento', 'conta_id', 'registrado_em'],
     // escolhas da pessoa (chave/valor; vale a linha mais recente de cada chave)
     Preferencias: ['id', 'chave', 'valor', 'registrado_em'],
   };
   // nome da lista no aparelho para cada aba
-  const CHAVES = { Contas: 'contas', Cartoes: 'cartoes', Categorias: 'categorias', Lancamentos: 'lancamentos', Faturas: 'faturas', Preferencias: 'prefs' };
+  const CHAVES = { Contas: 'contas', Cartoes: 'cartoes', Categorias: 'categorias', Lancamentos: 'lancamentos', Faturas: 'faturas', Financiamentos: 'financiamentos', Preferencias: 'prefs' };
   const NUMEROS = { Lancamentos: ['valor', 'valor_previsto', 'parcela', 'parcelas'], Cartoes: ['vencimento'], Contas: ['saldo_inicial'],
-    Faturas: ['valor_fechado', 'valor_banco', 'valor_pago'] };
+    Faturas: ['valor_fechado', 'valor_banco', 'valor_pago'], Financiamentos: ['saldo_inicial', 'parcela_inicial', 'parcelas', 'valor_parcela', 'vencimento'] };
   const TEXTOS = { Contas: ['agencia', 'conta'], Cartoes: ['final'] }; // números que precisam continuar texto (zeros à esquerda)
   const DATAS = ['dia', 'pago_em', 'saldo_desde', 'fechada_em'];
 
@@ -560,20 +566,21 @@
   const contaPorId = (id) => estado.contas.find((c) => c.id === id);
   const cartaoPorId = (id) => estado.cartoes.find((c) => c.id === id);
   const categoriaPorId = (id) => estado.categorias.find((c) => c.id === id);
-  const contasOrdenadas = () => estado.contas.slice().sort((a, b) => ordenarNome(a, b, nomeConta));
+  const ehInvest = (c) => !!c && c.tipo === 'investimento';
+  const contasOrdenadas = () => estado.contas.slice().sort((a, b) => (ehInvest(a) - ehInvest(b)) || ordenarNome(a, b, nomeConta));
   const cartoesOrdenados = () => estado.cartoes.slice().sort((a, b) => ordenarNome(a, b, nomeCartao));
-  function opcoesContas(sel, atual, vazio) {
+  function opcoesContas(sel, atual, vazio, filtro) {
     sel.innerHTML = '';
-    sel.appendChild(Object.assign(el('option', '', vazio || '—'), { value: '' }));
-    contasOrdenadas().forEach((x) => sel.appendChild(Object.assign(el('option', '', nomeConta(x)), { value: x.id })));
-    sel.value = contaPorId(atual) ? atual : '';
+    if (vazio !== null) sel.appendChild(Object.assign(el('option', '', vazio || '—'), { value: '' }));
+    contasOrdenadas().filter(filtro || (() => true)).forEach((x) => sel.appendChild(Object.assign(el('option', '', nomeConta(x)), { value: x.id })));
+    sel.value = Array.from(sel.options).some((o) => o.value === atual) ? atual : (sel.options[0] ? sel.options[0].value : '');
   }
 
   const CADASTROS = {
     'cad-conta': {
       tabela: 'Contas', novo: 'Nova conta', lista: 'Contas', item: 'conta', uso: 'conta_id',
       legenda: 'O saldo inicial é o saldo da conta no dia que você escolher. A partir dele o app soma o que entrou e tira o que saiu. O app não se conecta ao banco e não pede senha.',
-      nome: nomeConta, detalhe: (c) => [detalheConta(c), 'saldo ' + reais(saldoConta(c))].filter(Boolean).join(' · '),
+      nome: nomeConta, detalhe: (c) => [ehInvest(c) ? 'investimento' : '', detalheConta(c), 'saldo ' + reais(saldoConta(c))].filter(Boolean).join(' · '),
       ordem: (a, b) => ordenarNome(a, b, nomeConta),
       montar(f, i) {
         const banco = campo(f, 'Banco', 'input', { list: 'lista-bancos', maxlength: 40, placeholder: 'ex.: Nubank', required: '', autocomplete: 'off' }, i.banco);
@@ -582,6 +589,7 @@
         const ag = campo(duas, 'Agência', 'input', { inputmode: 'numeric', maxlength: 10, placeholder: 'ex.: 0001', autocomplete: 'off' }, i.agencia);
         const cc = campo(duas, 'Conta', 'input', { maxlength: 20, placeholder: 'ex.: 12345-6', autocomplete: 'off' }, i.conta);
         const ap = campo(f, 'Apelido (opcional)', 'input', { maxlength: 30, placeholder: 'ex.: Conta salário', autocomplete: 'off' }, i.apelido);
+        const tp = campo(f, 'Tipo', 'select', { opcoes: [['corrente', 'Conta corrente / pagamento'], ['investimento', 'Investimento (CDB, Tesouro, poupança…)']] }, i.tipo || 'corrente');
         const duas2 = el('div', 'duas'); f.appendChild(duas2);
         const si = campo(duas2, 'Saldo inicial (R$)', 'input', { inputmode: 'decimal', placeholder: '0,00', autocomplete: 'off' }, i.saldo_inicial ? valorParaCampo(i.saldo_inicial) : '');
         const sd = campo(duas2, 'Saldo no dia', 'input', { type: 'date' }, i.saldo_desde || hoje());
@@ -590,7 +598,7 @@
           const neg = /^\s*-/.test(si.value);
           const sv = si.value.trim() ? lerValor(si.value.replace('-', '')) : 0;
           const v = { banco: banco.value.trim(), agencia: ag.value.trim(), conta: cc.value.trim(), apelido: ap.value.trim(),
-            saldo_inicial: neg ? -sv : sv, saldo_desde: sd.value || hoje() };
+            saldo_inicial: neg ? -sv : sv, saldo_desde: sd.value || hoje(), tipo: tp.value === 'investimento' ? 'investimento' : '' };
           if (!v.banco) { banco.focus(); return 'Informe o banco'; }
           if (isNaN(sv)) { si.focus(); return 'Saldo inicial inválido'; }
           return v;
@@ -695,6 +703,7 @@
   const dataReal = (l) => l.pago_em || l.dia;
   const nomeCategoria = (l) => { const c = categoriaPorId(l.categoria_id); return c ? c.nome : l.categoria || 'Sem categoria'; };
   function nomeMeio(l) {
+    if (l.natureza === 'investimento') { const a = contaPorId(l.conta_id), b = contaPorId(l.destino_id); return a && b ? nomeConta(a) + ' → ' + nomeConta(b) : l.meio_nome; }
     if (ehCartao(l)) { const c = cartaoPorId(l.cartao_id); return c ? nomeCartao(c) : l.meio_nome; }
     if (l.meio === 'conta') { const c = contaPorId(l.conta_id); return c ? nomeConta(c) : l.meio_nome; }
     return '';
@@ -703,8 +712,12 @@
   const doMes = (ym) => estado.lancamentos.filter((l) => mesDe(l) === ym);
   // totais: realizado (pago/confirmado) e previsto (a pagar/receber, parcelas a validar)
   function totais(lista) {
-    const t = { receita: 0, despesa: 0, receitaPrev: 0, despesaPrev: 0 };
+    const t = { receita: 0, despesa: 0, receitaPrev: 0, despesaPrev: 0, investido: 0 };
     lista.forEach((l) => {
+      if (l.natureza === 'investimento') { // aplicação ou resgate: não é gasto nem ganho, só muda de conta
+        if (!previsto(l)) t.investido += (ehInvest(contaPorId(l.destino_id)) ? 1 : -1) * (Number(l.valor) || 0);
+        return;
+      }
       const k = (l.tipo === 'receita' ? 'receita' : 'despesa') + (previsto(l) ? 'Prev' : '');
       t[k] += Number(l.valor) || 0;
     });
@@ -746,15 +759,18 @@
       if (l.conta_id !== c.id || ehCartao(l) || previsto(l) || dataReal(l) < desde) return;
       s += (l.tipo === 'receita' ? 1 : -1) * (Number(l.valor) || 0);
     });
+    // investimento: o que saiu de outra conta e entrou nesta
+    estado.lancamentos.forEach((l) => { if (l.natureza === 'investimento' && l.destino_id === c.id && !previsto(l) && dataReal(l) >= desde) s += Number(l.valor) || 0; });
     estado.faturas.forEach((f) => { if (f.status === 'paga' && f.conta_id === c.id && (f.pago_em || '') >= desde) s -= Number(f.valor_pago) || 0; });
     return Math.round(s * 100) / 100;
   }
 
   // ---------- Lançar despesa ou receita (conta, dinheiro, pix…) ----------
-  function abrirLancamento(tipoInicial, item) {
+  function abrirLancamento(tipoInicial, item, pre) {
     if (item && ehCartao(item)) { abrirCompraCartao(item.cartao_id, item); return; }
+    if (item && item.natureza === 'investimento') { abrirInvestimento(item); return; }
     const editar = !!item;
-    item = item || {};
+    item = item || pre || {};
     let tipo = item.tipo || tipoInicial || 'despesa';
     let aPagar = editar ? previsto(item) : false;
     abrirFolha(editar ? 'Editar lançamento' : (tipo === 'receita' ? 'Nova receita' : 'Nova despesa'), (c) => {
@@ -827,7 +843,7 @@
           serie_id: item.serie_id || '', registrado_em: new Date().toISOString(),
         };
         if (!aPagar && base.pago_em !== dia.value) base.pago_em = dia.value;
-        const novo = Object.assign({ id: editar ? item.id : novoId(), dia: dia.value }, base);
+        const novo = Object.assign({}, editar ? item : {}, { id: editar ? item.id : novoId(), dia: dia.value }, base);
         novo.meio_nome = nomeMeio(novo) || '';
         if (!aPagar && conta.value) definirPref('ultima_conta', conta.value);
         const extras = Number(repetir.value) || 0;
@@ -894,9 +910,9 @@
     sel.value = atual && meses.indexOf(atual) >= 0 ? atual : ab;
   }
 
-  function abrirCompraCartao(cartaoId, item) {
+  function abrirCompraCartao(cartaoId, item, pre) {
     const editar = !!item;
-    item = item || {};
+    item = item || pre || {};
     if (!estado.cartoes.length) { avisar('Cadastre um cartão primeiro'); irPara('cad-cartao'); return; }
     let tipo = item.tipo || 'despesa';
     let comoTotal = false;
@@ -1027,11 +1043,293 @@
       if (!editar) setTimeout(() => valor.focus(), 80);
     });
   }
-  $('h-despesa').onclick = () => abrirLancamento('despesa');
+  $('h-despesa').onclick = () => abrirEscolhaDespesa();
   $('h-receita').onclick = () => abrirLancamento('receita');
-  $('h-cartao').onclick = () => abrirCompraCartao();
-  $('l-novo').onclick = () => abrirLancamento(filtroTipo || 'despesa');
-  $('l-novo-cartao').onclick = () => abrirCompraCartao();
+  $('l-novo').onclick = () => abrirEscolhaDespesa();
+  $('l-novo-receita').onclick = () => abrirLancamento('receita');
+
+  // ---------- Despesa: escolher o tipo ----------
+  const TIPOS_DESPESA = [
+    ['debito', 'conta', 'Débito', 'Pix, pagamento, transferência ou saque. Sai do saldo da conta.'],
+    ['cartao', 'cartao', 'Cartão de crédito', 'Compra à vista ou parcelada, na fatura do cartão.'],
+    ['investimento', 'invest', 'Investimento', 'Sai da conta e entra na sua conta de investimento.'],
+    ['financiamento', 'financ', 'Empréstimos e financiamentos', 'Parcelas de empréstimo, financiamento ou consórcio, com o saldo devedor.'],
+  ];
+  function abrirEscolhaDespesa() {
+    abrirFolha('Nova despesa', (c) => {
+      const box = el('div', 'lista-modulos escolha-despesa');
+      TIPOS_DESPESA.forEach(([id, ic, nome, desc]) => {
+        const b = el('button', 'modulo'); b.type = 'button';
+        b.innerHTML = '<svg><use href="#i-' + ic + '"/></svg>';
+        const t = el('div', 'mod-txt'); t.appendChild(el('b', '', nome)); t.appendChild(el('small', '', desc)); b.appendChild(t);
+        b.appendChild(el('span', 'marca-escolha', '›'));
+        b.onclick = () => {
+          fecharFolha();
+          if (id === 'debito') abrirLancamento('despesa');
+          else if (id === 'cartao') abrirCompraCartao();
+          else if (id === 'investimento') abrirInvestimento();
+          else abrirFinanciamentos();
+        };
+        box.appendChild(b);
+      });
+      c.appendChild(box);
+    });
+  }
+
+  // ---------- Investimento: aplicação (conta → investimento) ou resgate (investimento → conta) ----------
+  function abrirInvestimento(item) {
+    const editar = !!item;
+    item = item || {};
+    const invs = estado.contas.filter(ehInvest), corr = estado.contas.filter((x) => !ehInvest(x));
+    if (!invs.length || !corr.length) {
+      abrirFolha('Investimento', (c) => {
+        c.appendChild(el('p', 'muted', !invs.length ? 'Cadastre primeiro a conta de investimento (em Contas, escolha o tipo Investimento). O saldo dela mostra quanto você tem investido.'
+          : 'Cadastre primeiro a conta corrente de onde sai o dinheiro.'));
+        const b = el('button', 'primario largo', 'Cadastrar conta'); b.type = 'button';
+        b.onclick = () => { fecharFolha(); irPara('cad-conta'); abrirCadastro(CADASTROS['cad-conta']); };
+        c.appendChild(b);
+      });
+      return;
+    }
+    let resgate = editar ? ehInvest(contaPorId(item.conta_id)) : false;
+    abrirFolha(editar ? 'Editar investimento' : 'Investimento', (c) => {
+      const f = el('form', 'formulario'); f.noValidate = true;
+      f.appendChild(segmentado([['0', 'Aplicar'], ['1', 'Resgatar']], resgate ? '1' : '0', (v) => { resgate = v === '1'; montar(); }));
+      const valor = campo(f, 'Valor (R$)', 'input', { inputmode: 'decimal', placeholder: '0,00', autocomplete: 'off' }, valorParaCampo(item.valor));
+      const dia = campo(f, 'Data', 'input', { type: 'date' }, item.dia || hoje());
+      const de = campo(f, 'Sai de', 'select', {});
+      const para = campo(f, 'Entra em', 'select', {});
+      const desc = campo(f, 'Descrição (opcional)', 'input', { maxlength: 60, placeholder: 'ex.: CDB 110%', autocomplete: 'off' }, item.descricao);
+      function montar() {
+        opcoesContas(de, item.conta_id || pref(resgate ? 'ultimo_invest' : 'ultima_conta', ''), null, (x) => ehInvest(x) === resgate);
+        opcoesContas(para, item.destino_id || pref(resgate ? 'ultima_conta' : 'ultimo_invest', ''), null, (x) => ehInvest(x) !== resgate);
+      }
+      montar();
+      const botoes = el('div', 'form-botoes espaco-cima');
+      if (editar) {
+        const ap = el('button', 'cinza perigo', 'Apagar'); ap.type = 'button';
+        ap.onclick = () => { if (!confirm('Apagar este investimento de ' + reais(item.valor) + '?')) return; remover('Lancamentos', item.id); fecharFolha(); salvou('Investimento apagado'); };
+        botoes.appendChild(ap);
+      }
+      const ok = el('button', 'primario', editar ? 'Salvar' : (resgate ? 'Resgatar' : 'Aplicar')); ok.type = 'submit'; botoes.appendChild(ok);
+      f.appendChild(botoes);
+      f.onsubmit = (e) => {
+        e.preventDefault();
+        const v = lerValor(valor.value);
+        if (!(v > 0)) { avisar('Informe o valor'); valor.focus(); return; }
+        if (!de.value || !para.value || de.value === para.value) { avisar('Escolha as duas contas'); return; }
+        const novo = Object.assign({}, item, {
+          id: editar ? item.id : novoId(), dia: dia.value || hoje(), tipo: 'despesa', descricao: desc.value.trim(), valor: v,
+          categoria_id: '', categoria: resgate ? 'Resgate' : 'Investimento', meio: 'conta', conta_id: de.value, cartao_id: '', obs: '',
+          status: 'pago', pago_em: dia.value || hoje(), valor_previsto: '', fatura: '', compra_id: '', parcela: '', parcelas: '', serie_id: '',
+          natureza: 'investimento', destino_id: para.value, financiamento_id: '', registrado_em: new Date().toISOString(),
+        });
+        novo.meio_nome = nomeConta(contaPorId(de.value)) + ' → ' + nomeConta(contaPorId(para.value));
+        definirPref(resgate ? 'ultimo_invest' : 'ultima_conta', de.value);
+        definirPref(resgate ? 'ultima_conta' : 'ultimo_invest', para.value);
+        if (editar) substituirVarios('Lancamentos', [novo]); else registrar('Lancamentos', novo);
+        fecharFolha(); salvou((resgate ? 'Resgate de ' : 'Aplicação de ') + reais(v));
+      };
+      c.appendChild(f);
+      if (!editar) setTimeout(() => valor.focus(), 80);
+    });
+  }
+
+  // ---------- Empréstimos e financiamentos ----------
+  const TIPOS_FIN = ['Financiamento', 'Empréstimo', 'Consórcio', 'Outro'];
+  const finPorId = (id) => estado.financiamentos.find((x) => x.id === id);
+  const parcelasFin = (fin) => estado.lancamentos.filter((l) => l.financiamento_id === fin.id).sort((a, b) => (Number(a.parcela) || 0) - (Number(b.parcela) || 0));
+  function saldoDevedor(fin) {
+    let s = Number(fin.saldo_inicial) || 0;
+    parcelasFin(fin).forEach((l) => { if (!previsto(l) && (Number(l.parcela) || 0) >= (Number(fin.parcela_inicial) || 1)) s -= Number(l.valor) || 0; });
+    return Math.max(0, Math.round(s * 100) / 100);
+  }
+  const proximaParcela = (fin) => parcelasFin(fin).find(previsto);
+  const nomeFin = (fin) => fin.nome || fin.tipo || 'Financiamento';
+
+  function abrirFinanciamentos() {
+    abrirFolha('Empréstimos e financiamentos', (c) => {
+      const lista = estado.financiamentos.slice().sort((a, b) => ordenarNome(a, b, nomeFin));
+      if (lista.length) {
+        c.appendChild(el('div', 'sub-rotulo', 'Escolha para validar uma parcela'));
+        const ul = el('ul');
+        lista.forEach((fin) => {
+          const px = proximaParcela(fin);
+          const li = el('li', 'item-clica'); const t = el('div', 'item-txt');
+          t.appendChild(el('span', 'ml', nomeFin(fin)));
+          t.appendChild(el('small', '', 'saldo devedor ' + reais(saldoDevedor(fin)) + (px ? ' · próxima ' + px.parcela + '/' + px.parcelas + ' em ' + diaCurto(px.dia) : ' · quitado')));
+          li.appendChild(t); li.appendChild(el('span', 'marca-escolha', '›'));
+          li.onclick = () => abrirFinanciamento(fin);
+          ul.appendChild(li);
+        });
+        c.appendChild(ul);
+      } else c.appendChild(el('p', 'muted pequeno', 'Cadastre o empréstimo ou financiamento uma vez: o app lança as parcelas que já foram pagas e as próximas, para você validar no vencimento.'));
+      const b = el('button', 'primario largo com-icone espaco-cima', ''); b.type = 'button';
+      b.innerHTML = '<svg><use href="#i-mais"/></svg>Novo empréstimo ou financiamento';
+      b.onclick = () => abrirFormFinanciamento();
+      c.appendChild(b);
+    });
+  }
+
+  function abrirFormFinanciamento(fin) {
+    const editar = !!fin;
+    fin = fin || {};
+    abrirFolha(editar ? 'Editar ' + nomeFin(fin).toLowerCase() : 'Novo empréstimo ou financiamento', (c) => {
+      const f = el('form', 'formulario'); f.noValidate = true;
+      const nome = campo(f, 'Nome', 'input', { maxlength: 40, placeholder: 'ex.: Financiamento do carro', autocomplete: 'off' }, fin.nome);
+      const duas = el('div', 'duas'); f.appendChild(duas);
+      const tipo = campo(duas, 'Tipo', 'select', { opcoes: TIPOS_FIN }, fin.tipo || 'Financiamento');
+      const credor = campo(duas, 'Banco ou empresa', 'input', { list: 'lista-bancos-fin', maxlength: 40, autocomplete: 'off' }, fin.credor);
+      const dl = el('datalist'); dl.id = 'lista-bancos-fin'; BANCOS.forEach((x) => { const o = el('option'); o.value = x; dl.appendChild(o); }); f.appendChild(dl);
+      const saldo = campo(f, 'Saldo devedor hoje (R$)', 'input', { inputmode: 'decimal', placeholder: '0,00', autocomplete: 'off' }, editar ? valorParaCampo(saldoDevedor(fin)) : '');
+      f.appendChild(el('div', 'muted pequeno dica-campo', 'O valor que falta pagar, como aparece no app do banco. As parcelas que você validar daqui para frente são descontadas dele.'));
+      let pAt, pTot, valor, venc, primeira;
+      if (!editar) {
+        const d2 = el('div', 'duas'); f.appendChild(d2);
+        pAt = campo(d2, 'Próxima parcela a pagar', 'input', { type: 'number', inputmode: 'numeric', min: 1, max: 600, placeholder: 'ex.: 6' }, 1);
+        pTot = campo(d2, 'Total de parcelas', 'input', { type: 'number', inputmode: 'numeric', min: 1, max: 600, placeholder: 'ex.: 10' }, '');
+        const d3 = el('div', 'duas'); f.appendChild(d3);
+        valor = campo(d3, 'Valor da parcela (R$)', 'input', { inputmode: 'decimal', placeholder: '0,00', autocomplete: 'off' });
+        venc = campo(d3, 'Dia de vencimento', 'input', { type: 'number', inputmode: 'numeric', min: 1, max: 31, placeholder: 'ex.: 5' });
+        primeira = campo(f, 'Vencimento da próxima parcela', 'input', { type: 'date' });
+        venc.addEventListener('input', () => {
+          const d = Math.round(Number(venc.value)); if (!(d >= 1 && d <= 31)) return;
+          const ym = hoje().slice(0, 7); const v = diaNoMes(ym, d);
+          primeira.value = v >= hoje() ? v : diaNoMes(somaMes(ym, 1), d);
+        });
+      }
+      const conta = campo(f, 'Conta do débito', 'select', {}); opcoesContas(conta, fin.conta_id || pref('ultima_conta', ''), 'Ainda não sei', (x) => !ehInvest(x));
+      const resumoBox = el('div', 'muted pequeno'); f.appendChild(resumoBox);
+      if (!editar) {
+        const atualizar = () => {
+          const k = Math.round(Number(pAt.value)) || 1, n = Math.round(Number(pTot.value)) || 0;
+          resumoBox.textContent = n >= k ? (k > 1 ? 'As parcelas 1 a ' + (k - 1) + ' entram como já pagas (histórico, sem mexer no saldo devedor). ' : '') +
+            'As parcelas ' + k + ' a ' + n + ' ficam a pagar, uma por mês, para você validar no vencimento.' : '';
+        };
+        [pAt, pTot].forEach((x) => x.addEventListener('input', atualizar));
+      }
+      const botoes = el('div', 'form-botoes espaco-cima');
+      if (editar) {
+        const ap = el('button', 'cinza perigo', 'Apagar'); ap.type = 'button';
+        ap.onclick = () => {
+          if (!confirm('Apagar ' + nomeFin(fin) + ' e todas as suas parcelas?')) return;
+          emLoteDe(() => parcelasFin(fin).forEach((l) => remover('Lancamentos', l.id)));
+          remover('Financiamentos', fin.id); fecharFolha(); salvou('Apagado');
+        };
+        botoes.appendChild(ap);
+      }
+      const ok = el('button', 'primario', editar ? 'Salvar' : 'Cadastrar'); ok.type = 'submit'; botoes.appendChild(ok);
+      f.appendChild(botoes);
+      f.onsubmit = (e) => {
+        e.preventDefault();
+        const sd = lerValor(saldo.value);
+        if (!(sd >= 0) || !saldo.value.trim()) { avisar('Informe o saldo devedor'); saldo.focus(); return; }
+        const agora = new Date().toISOString();
+        if (editar) {
+          // corrigir o saldo devedor: passa a contar a partir de hoje, a partir da próxima parcela a pagar
+          const px = proximaParcela(fin);
+          const novo = Object.assign({}, fin, { nome: nome.value.trim(), tipo: tipo.value, credor: credor.value.trim(), conta_id: conta.value, registrado_em: agora });
+          if (sd !== saldoDevedor(fin)) Object.assign(novo, { saldo_inicial: sd, saldo_desde: hoje(), parcela_inicial: px ? Number(px.parcela) : (Number(fin.parcelas) || 0) + 1 });
+          substituirVarios('Financiamentos', [novo]);
+          // parcelas ainda a pagar passam a usar a conta escolhida
+          const prev = parcelasFin(fin).filter(previsto).map((l) => Object.assign({}, l, { conta_id: conta.value, meio: conta.value ? 'conta' : '', descricao: novo.nome || l.descricao, registrado_em: agora }));
+          prev.forEach((l) => { l.meio_nome = nomeMeio(l) || ''; });
+          if (prev.length) substituirVarios('Lancamentos', prev);
+          fecharFolha(); salvou('Alteração salva'); return;
+        }
+        const k = Math.round(Number(pAt.value)) || 1, n = Math.round(Number(pTot.value)) || 0;
+        const vp = lerValor(valor.value), dv = Math.round(Number(venc.value));
+        if (!(n >= k)) { avisar('O total de parcelas deve ser maior ou igual à próxima'); pTot.focus(); return; }
+        if (!(vp > 0)) { avisar('Informe o valor da parcela'); valor.focus(); return; }
+        if (!(dv >= 1 && dv <= 31)) { avisar('Dia de vencimento entre 1 e 31'); venc.focus(); return; }
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(primeira.value)) { avisar('Informe o vencimento da próxima parcela'); primeira.focus(); return; }
+        const novo = { id: novoId(), nome: nome.value.trim() || tipo.value, tipo: tipo.value, credor: credor.value.trim(), saldo_inicial: sd, saldo_desde: hoje(),
+          parcela_inicial: k, parcelas: n, valor_parcela: vp, vencimento: dv, conta_id: conta.value, registrado_em: agora };
+        if (conta.value) definirPref('ultima_conta', conta.value);
+        emLoteDe(() => {
+          registrar('Financiamentos', novo);
+          const ym0 = primeira.value.slice(0, 7);
+          for (let i = 1; i <= n; i++) {
+            const dia = i === k ? primeira.value : diaNoMes(somaMes(ym0, i - k), dv);
+            const l = { id: novoId(), dia, tipo: 'despesa', descricao: novo.nome, valor: vp, categoria_id: '', categoria: 'Empréstimos e financiamentos',
+              meio: i < k ? '' : (conta.value ? 'conta' : ''), conta_id: i < k ? '' : conta.value, cartao_id: '', obs: i < k ? 'já paga antes do cadastro' : '',
+              status: i < k ? 'pago' : 'previsto', pago_em: i < k ? dia : '', valor_previsto: vp, fatura: '', compra_id: '', parcela: i, parcelas: n, serie_id: '',
+              natureza: 'financiamento', destino_id: '', financiamento_id: novo.id, registrado_em: agora };
+            l.meio_nome = nomeMeio(l) || '';
+            registrar('Lancamentos', l);
+          }
+        });
+        fecharFolha(); salvou(novo.nome + ' cadastrado');
+      };
+      c.appendChild(f);
+    });
+  }
+
+  function abrirFinanciamento(fin) {
+    abrirFolha(nomeFin(fin), (c) => {
+      const topo = el('div', 'fatura-total'); topo.appendChild(el('small', 'muted', 'Saldo devedor')); topo.appendChild(el('b', '', reais(saldoDevedor(fin))));
+      c.appendChild(topo);
+      const pagas = parcelasFin(fin).filter((l) => !previsto(l)).length;
+      c.appendChild(el('p', 'muted pequeno', [fin.tipo, fin.credor, pagas + ' de ' + fin.parcelas + ' parcelas pagas', 'vence dia ' + fin.vencimento].filter(Boolean).join(' · ')));
+      const ed = el('button', 'cinza largo', 'Editar ou corrigir o saldo devedor'); ed.type = 'button'; ed.onclick = () => abrirFormFinanciamento(fin); c.appendChild(ed);
+      const ul = el('ul', 'espaco-cima');
+      const ps = parcelasFin(fin);
+      ps.filter(previsto).concat(ps.filter((l) => !previsto(l)).reverse()).forEach((l) => {
+        const li = itemLancamento(l, true);
+        if (previsto(l)) {
+          const b = el('button', 'cinza pequeno-btn', 'Validar'); b.type = 'button';
+          b.onclick = (e) => { e.stopPropagation(); abrirConfirmar(l); };
+          li.appendChild(b);
+        }
+        ul.appendChild(li);
+      });
+      c.appendChild(ul);
+      c.appendChild(el('div', 'muted pequeno legenda', 'Toque em Validar quando a parcela debitar. Dá para mudar o valor (ex.: uma entrada diferente) e a conta. Só as parcelas validadas descontam do saldo devedor e da conta.'));
+    });
+  }
+
+  function desenharFinanciamentosHome() {
+    const box = $('h-financ'); box.innerHTML = '';
+    const lista = estado.financiamentos.slice().sort((a, b) => ordenarNome(a, b, nomeFin));
+    $('h-rot-financ').classList.toggle('escondido', !lista.length);
+    box.classList.toggle('escondido', !lista.length);
+    const ul = el('ul');
+    lista.forEach((fin) => {
+      const px = proximaParcela(fin);
+      const li = el('li', 'item-clica'); const t = el('div', 'item-txt'); t.appendChild(el('span', 'ml', nomeFin(fin)));
+      t.appendChild(el('small', '', px ? 'próxima ' + px.parcela + '/' + px.parcelas + ' · ' + reais(px.valor) + ' em ' + diaCurto(px.dia) : 'quitado'));
+      li.appendChild(t); li.appendChild(el('span', 'valor', reais(saldoDevedor(fin))));
+      li.onclick = () => abrirFinanciamento(fin);
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+  }
+
+  // ---------- Atalho do iPhone: o endereço traz o lançamento pronto ----------
+  // ?lancar=despesa|receita|cartao&valor=35,90&cat=Alimentação&desc=Mercado&conta=Nubank&cartao=4321
+  // O app guarda os dados (sobrevivem à entrada no Google), limpa o endereço e abre o formulário preenchido.
+  function guardarAtalho() {
+    const q = new URLSearchParams(location.search);
+    if (!q.has('lancar') && !q.has('valor')) return;
+    const d = {}; ['lancar', 'valor', 'cat', 'desc', 'conta', 'cartao'].forEach((k) => { if (q.get(k)) d[k] = String(q.get(k)).slice(0, 80); });
+    try { sessionStorage.setItem('giro-atalho', JSON.stringify(d)); } catch (e) { /* */ }
+    history.replaceState(null, '', base() + location.hash);
+  }
+  function abrirAtalhoPendente() {
+    let d = null;
+    try { d = JSON.parse(sessionStorage.getItem('giro-atalho') || 'null'); sessionStorage.removeItem('giro-atalho'); } catch (e) { /* */ }
+    if (!d) return;
+    const tipo = d.lancar === 'receita' ? 'receita' : 'despesa';
+    const parecido = (a, b) => { const x = semAcento(a).trim(), y = semAcento(b).trim(); return !!x && !!y && (x === y || x.indexOf(y) === 0 || y.indexOf(x) === 0); };
+    const cat = d.cat ? estado.categorias.find((c) => c.tipo === tipo && semAcento(c.nome) === semAcento(d.cat)) || estado.categorias.find((c) => c.tipo === tipo && parecido(c.nome, d.cat)) : null;
+    const v = lerValor(d.valor);
+    const pre = { tipo, valor: v > 0 ? v : '', descricao: d.desc || (d.cat && !cat ? d.cat : ''), categoria_id: cat ? cat.id : '' };
+    if (d.conta) { const ct = estado.contas.find((c) => parecido(nomeConta(c), d.conta) || parecido(c.banco, d.conta)); if (ct) pre.conta_id = ct.id; }
+    if (d.lancar === 'cartao' || d.cartao) {
+      const k = d.cartao ? estado.cartoes.find((c) => c.final === d.cartao || parecido(nomeCartao(c), d.cartao) || parecido(c.apelido, d.cartao)) : null;
+      setTimeout(() => abrirCompraCartao(k ? k.id : '', null, pre), 150);
+    } else setTimeout(() => abrirLancamento(tipo, null, pre), 150);
+  }
 
   function itemLancamento(l, comData) {
     const li = el('li', 'item-clica');
@@ -1056,6 +1354,7 @@
     };
     cel('Receitas', t.receita, 'receita', t.receitaPrev ? '+ ' + reais(t.receitaPrev) + ' a receber' : '');
     cel('Despesas', t.despesa, 'despesa', t.despesaPrev ? '+ ' + reais(t.despesaPrev) + ' a pagar' : '');
+    if (t.investido) cel('Investido no mês', t.investido, 'investido', '');
     cel('Saldo do mês', t.saldo, t.saldo < 0 ? 'negativo' : 'saldo', t.saldoPrev !== t.saldo ? 'previsto no fim do mês: ' + reais(t.saldoPrev) : '');
   }
 
@@ -1071,12 +1370,18 @@
     contasOrdenadas().forEach((c) => {
       const s = saldoConta(c); soma += s;
       const li = el('li', 'item-clica'); const t = el('div', 'item-txt'); t.appendChild(el('span', 'ml', nomeConta(c)));
+      if (ehInvest(c)) t.appendChild(el('small', '', 'investimento'));
       li.appendChild(t); li.appendChild(el('span', 'valor' + (s < 0 ? ' negativo' : ''), reais(s)));
       li.onclick = () => { contaFiltro = c.id; irPara('lancamentos'); };
       ul.appendChild(li);
     });
-    if (estado.contas.length > 1) { const li = el('li', 'total-linha'); li.appendChild(el('span', '', 'Total')); li.appendChild(el('b', 'valor' + (soma < 0 ? ' negativo' : ''), reais(soma))); ul.appendChild(li); }
+    const totalDe = (inv) => estado.contas.filter((c) => ehInvest(c) === inv).reduce((t, c) => t + saldoConta(c), 0);
+    const nInv = estado.contas.filter(ehInvest).length;
+    const linhaTotal = (rot, v) => { const li = el('li', 'total-linha'); li.appendChild(el('span', '', rot)); li.appendChild(el('b', 'valor' + (v < 0 ? ' negativo' : ''), reais(v))); ul.appendChild(li); };
+    if (nInv && nInv < estado.contas.length) { linhaTotal('Nas contas', totalDe(false)); linhaTotal('Investido', totalDe(true)); }
+    else if (estado.contas.length > 1) linhaTotal('Total', soma);
     cb.appendChild(ul);
+    desenharFinanciamentosHome();
 
     // a pagar, a receber e faturas para conferir (vencidos e dos próximos 10 dias)
     const lim = iso(new Date(Date.now() + 10 * 86400000));
@@ -1768,10 +2073,12 @@
     if (ehLocal()) semearCategorias();
     mostrar('app');
     irPara(secao); atualizarStatus(); sincronizar();
+    abrirAtalhoPendente();
   }
 
   // ---------- Início ----------
   (function iniciar() {
+    guardarAtalho();
     if (!temGoogle) { ['btn-google', 'txt-google', 'ou-google'].forEach((id) => $(id).classList.add('escondido')); }
     const ret = temGoogle ? lerRetornoDoGoogle() : null;
     if (ret && ret.ok) { definirSessao({ modo: 'google' }); guardar.apagar('giro-renovou'); }
