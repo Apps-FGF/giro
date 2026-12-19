@@ -2,6 +2,17 @@
 
 Todas as mudanças do G+iro, por versão. A versão aparece no Perfil e no nome do cache do `sw.js`.
 
+## 0.2.0 · 19/12/2026
+
+- **Compra no cartão** com parcelas: informe a parcela atual e o total (ex.: 3 de 4) e o valor da parcela ou o total. A parcela atual vai para a fatura escolhida (a em aberto, por padrão), as anteriores para as faturas passadas e as seguintes ficam previstas nas próximas faturas.
+- **Faturas** (nova tela no menu): itens de cada fatura, total confirmado e previsto, botão Veio para confirmar parcelas previstas, Fechar fatura comparando com o total do app do banco (os previstos não marcados passam para a próxima fatura) e Confirmar pagamento no vencimento (valor, data e conta do débito).
+- Cartão agora tem a **conta onde a fatura é debitada**.
+- **Despesas e receitas previstas** (a pagar / a receber), com vencimento e valor previsto, e opção de repetir nos próximos meses. Ao confirmar, você ajusta o valor e a conta, e só então ele entra no saldo.
+- **Saldo de cada conta**: saldo inicial (num dia escolhido) + o que entrou − o que saiu, incluindo as faturas pagas.
+- Início com saldo nas contas, a pagar / a receber / faturas para conferir, cartões com a fatura em aberto e o resumo do mês com o previsto.
+- Lançamentos por mês: compras do cartão contam no mês da fatura; filtro por conta (tocando na conta no Início).
+- Planilha: colunas novas em `Contas`, `Cartoes` e `Lancamentos` e a aba nova `Faturas` (criadas sozinhas na próxima sincronização).
+
 ## 0.1.0 · 15/12/2026
 
 Primeira versão, com a base do G/inga.

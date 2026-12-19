@@ -140,7 +140,7 @@ button.google { display: flex; align-items: center; justify-content: center; gap
 /* ===== menu de baixo (celular) / lateral (computador) ===== */
 .menu {
   order: 2; flex: none; position: relative; z-index: 10;
-  display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: 54px;
+  display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: 54px;
   background: #0e0e0f; border-top: 1px solid #2c2c2e;
   /* embaixo dos ícones sempre sobra a mesma faixa: ali aparece o aviso de "salvo" */
   padding: 4px 12px max(env(safe-area-inset-bottom), 22px);
@@ -709,3 +709,26 @@ li .valor.despesa { color: var(--text); }
 .cat-linha .mini-barra { display: block; width: 100%; }
 #tela-boas-vindas .modulo { cursor: default; }
 button.cinza.perigo { color: var(--danger); }
+/* 0.2.0: previstos, faturas e saldos */
+.rm small.rm-prev { font-size: 11px; color: var(--c-min); }
+li .valor.prev { color: var(--muted); }
+li .valor.negativo, .valor.negativo { color: var(--danger); }
+li.atrasado .item-txt small { color: var(--danger); }
+li.total-linha { font-weight: 600; }
+li .parcela { color: var(--muted); font-weight: 500; font-size: 13px; }
+li .item-clica + li, li > button.pequeno-btn { flex: none; }
+li > button.pequeno-btn { padding: 6px 12px; font-size: 13px; margin-left: 4px; }
+.tag.aberta, .tag.futura { color: var(--accent); border-color: #d4a53766; }
+.tag.fechada { color: var(--c-min); }
+.tag.paga { color: #8e8e93; border-color: #8e8e9366; }
+.tag { margin-left: 0; }
+.item-txt .tag, .ml .tag { margin-left: 6px; }
+.fatura-status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; }
+.fatura-total { display: flex; flex-direction: column; gap: 2px; margin: 10px 0 4px; }
+.fatura-total b { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.resumo-parcelas .tabela td { padding: 6px 4px; }
+.alerta-dif { color: var(--c-min); }
+.tres-botoes { margin-bottom: 14px; }
+.tres-botoes button { flex: 1; padding: 12px 6px; margin: 0; }
+#l-conta-filtro { margin-bottom: 12px; }
+label.marcar { display: flex; align-items: center; gap: 8px; font-size: 14px; }

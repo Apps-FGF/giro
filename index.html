@@ -85,12 +85,12 @@
     <div class="bv-topo">
       <svg class="logo bv-logo"><use href="#i-logo"/></svg>
       <h1 id="bv-ola">Boas-vindas!</h1>
-      <p class="muted">O G+iro organiza suas contas, seus cartões e o que entra e sai do seu bolso.</p>
+      <p class="muted">O G+iro organiza suas contas, seus cartões e o que entra e sai do seu bolso. A ideia é que tudo bata com o banco.</p>
     </div>
     <div class="card lista-modulos">
       <div class="modulo"><svg><use href="#i-conta"/></svg><div class="mod-txt"><b>Contas</b><small>Cadastre banco, agência e número de cada conta.</small></div></div>
-      <div class="modulo"><svg><use href="#i-cartao"/></svg><div class="mod-txt"><b>Cartões</b><small>Só os 4 últimos dígitos, a bandeira e o dia de vencimento.</small></div></div>
-      <div class="modulo"><svg><use href="#i-lanc"/></svg><div class="mod-txt"><b>Lançamentos</b><small>Despesas e receitas, com categoria e a conta ou cartão usado.</small></div></div>
+      <div class="modulo"><svg><use href="#i-cartao"/></svg><div class="mod-txt"><b>Cartões</b><small>Compras parceladas, faturas para conferir com o banco e o débito na conta no vencimento.</small></div></div>
+      <div class="modulo"><svg><use href="#i-lanc"/></svg><div class="mod-txt"><b>Lançamentos</b><small>Despesas e receitas já pagas ou previstas (a conta de luz, por exemplo). Quando debitar, você confirma o valor e a conta.</small></div></div>
       <div class="modulo"><svg><use href="#i-categoria"/></svg><div class="mod-txt"><b>Categorias</b><small>Já vêm prontas. Dá para mudar, apagar e criar as suas.</small></div></div>
     </div>
     <button class="primario largo" type="button" id="bv-continuar">Começar</button>
@@ -104,6 +104,7 @@
     <div class="menu-marca"><svg class="logo"><use href="#i-logo"/></svg> <span class="wordmark">G<span class="simbolo">+</span>iro</span></div>
     <button data-ir="home" aria-label="Início"><svg><use href="#i-home"/></svg><span>Início</span></button>
     <button data-ir="lancamentos" aria-label="Lançamentos"><svg><use href="#i-lanc"/></svg><span>Lançamentos</span></button>
+    <button data-ir="faturas" aria-label="Faturas"><svg><use href="#i-cartao"/></svg><span>Faturas</span></button>
     <button data-ir="perfil" aria-label="Perfil"><svg><use href="#i-perfil"/></svg><span>Perfil</span></button>
     <div class="menu-status" id="menu-status" role="status" aria-live="polite"></div>
   </nav>
@@ -121,12 +122,23 @@
 
   <!-- ===== Início ===== -->
   <div data-secao="home" class="escondido">
-    <div class="rotulo" id="h-rot-mes">Este mês</div>
-    <section class="card resumo-mes" id="h-resumo"></section>
-    <div class="form-botoes">
+    <div class="form-botoes tres-botoes">
       <button class="cinza com-icone" type="button" id="h-despesa"><svg><use href="#i-mais"/></svg>Despesa</button>
+      <button class="cinza com-icone" type="button" id="h-cartao"><svg><use href="#i-cartao"/></svg>Cartão</button>
       <button class="primario com-icone" type="button" id="h-receita"><svg><use href="#i-mais"/></svg>Receita</button>
     </div>
+
+    <div class="rotulo escondido" id="h-rot-pend">A pagar, a receber e conferir</div>
+    <section class="card card-lista escondido" id="h-pendentes"></section>
+
+    <div class="rotulo escondido" id="h-rot-contas">Saldo nas contas</div>
+    <section class="card card-lista escondido" id="h-contas"></section>
+
+    <div class="rotulo escondido" id="h-rot-cartoes">Cartões</div>
+    <section class="card card-lista escondido" id="h-cartoes"></section>
+
+    <div class="rotulo" id="h-rot-mes">Este mês</div>
+    <section class="card resumo-mes" id="h-resumo"></section>
 
     <div class="rotulo">Cadastro <button class="info" data-info="info-cad" aria-label="O que é o cadastro"><svg><use href="#i-info"/></svg></button></div>
     <p class="info-texto escondido" id="info-cad">Cadastre suas contas e cartões uma vez para escolher na hora de lançar. As categorias já vêm prontas.</p>
@@ -148,16 +160,25 @@
       <div class="dia-meio"><b id="l-mes"></b></div>
       <button class="cinza quadradinho" type="button" id="l-mes-prox" aria-label="Próximo mês">›</button>
     </div>
+    <div class="alerta-backup escondido" id="l-conta-filtro"></div>
     <section class="card resumo-mes" id="l-resumo"></section>
     <div class="segmentado tres" id="l-filtro">
       <button type="button" data-f="" aria-pressed="true">Todos</button>
       <button type="button" data-f="despesa" aria-pressed="false">Despesas</button>
       <button type="button" data-f="receita" aria-pressed="false">Receitas</button>
     </div>
-    <button class="primario largo com-icone espaco-cima" type="button" id="l-novo"><svg><use href="#i-mais"/></svg>Novo lançamento</button>
+    <div class="form-botoes espaco-cima">
+      <button class="primario com-icone" type="button" id="l-novo"><svg><use href="#i-mais"/></svg>Lançamento</button>
+      <button class="cinza com-icone" type="button" id="l-novo-cartao"><svg><use href="#i-cartao"/></svg>Compra no cartão</button>
+    </div>
     <div id="l-lista"></div>
     <div class="rotulo escondido" id="l-rot-cat">Despesas por categoria</div>
     <section class="card escondido" id="l-cats"></section>
+  </div>
+
+  <!-- ===== Faturas do cartão ===== -->
+  <div data-secao="faturas" class="escondido">
+    <div id="f-corpo"></div>
   </div>
 
   <!-- ===== Cadastros (contas, cartões e categorias) ===== -->
