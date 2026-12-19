@@ -2,6 +2,10 @@
 
 Todas as mudanças do G+iro, por versão. A versão aparece no Perfil e no nome do cache do `sw.js`.
 
+## 0.2.2 · 19/12/2026
+
+- Ícone da tela de início do iPhone com um nome de arquivo novo (`icons/apple-touch-icon-v2.png`) e cópia em `apple-touch-icon.png`, para o iPhone não usar um ícone antigo guardado.
+
 ## 0.2.1 · 19/12/2026
 
 - Ícone novo (opção B): G branco do mesmo tamanho dos outros apps da família, com uma moeda de ouro com "+" ao lado.
