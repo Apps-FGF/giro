@@ -1,6 +1,6 @@
 # G+iro (Giro)
 
-App de finanças pessoais da família **G./LAB**. Marca: ouro `#D4A537` só nos acentos, fundo preto/grafite, fonte Jost (em `fonts/`), ícone da moeda em `icons/`.
+App de finanças pessoais da família **G./LAB**. Marca: ouro `#D4A537` só nos acentos, fundo preto/grafite, fonte Jost (em `fonts/`), ícone em `icons/` (G branco com a moeda de ouro com "+").
 
 Endereço do app: **https://apps-fgf.github.io/giro/**
 
