@@ -23,6 +23,7 @@ https://apps-fgf.github.io/giro/?lancar=despesa&valor=35,90&cat=Alimentação&de
 | `desc` | descrição (opcional) | `Mercado` |
 | `conta` | conta, pelo apelido ou banco (opcional; sem ela, vale a última usada) | `Itaú` |
 | `cartao` | cartão, pelos 4 últimos dígitos ou apelido (opcional, com `lancar=cartao`) | `4321` |
+| `tags` | tags separadas por espaço (opcional; na URL o espaço vira `%20`) | `viagem%20praia` |
 
 Se a categoria não for encontrada, o texto vai para a descrição.
 

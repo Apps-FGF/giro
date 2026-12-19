@@ -2,6 +2,14 @@
 
 Todas as mudanças do G+iro, por versão. A versão aparece no Perfil e no nome do cache do `sw.js`.
 
+## 0.4.0 · 19/12/2026
+
+- **Tags** no lugar de Observação, nas despesas, receitas e compras no cartão. Ao digitar espaço (ou vírgula, ou Enter) a palavra vira tag; toque no × para tirar. As tags que você já usou aparecem como sugestão.
+- Na compra parcelada, as tags valem para todas as parcelas.
+- **Lançamentos**: as tags do mês aparecem abaixo do filtro; tocar numa mostra só os lançamentos com ela, e o resumo do mês passa a somar só eles. Novo bloco **Despesas por tag** (um lançamento com duas tags conta nas duas).
+- Atalho do iPhone aceita `tags=` (ex.: `&tags=viagem%20praia`).
+- Planilha: coluna nova `tags` em `Lancamentos`. A coluna `obs` continua guardando as observações antigas, que aparecem no formulário ao editar.
+
 ## 0.3.0 · 19/12/2026
 
 - Início e Lançamentos com só dois botões: **− Despesa** e **+ Receita**.

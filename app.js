@@ -19,7 +19,7 @@
 (function () {
   'use strict';
 
-  const VERSAO = '0.3.0';
+  const VERSAO = '0.4.0';
 
   // app travado sem zoom (o iOS ignora user-scalable=no no Safari, então bloqueia o gesto de pinça aqui)
   ['gesturestart', 'gesturechange', 'gestureend'].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
@@ -45,7 +45,9 @@
     Lancamentos: ['id', 'dia', 'tipo', 'descricao', 'valor', 'categoria_id', 'categoria', 'meio', 'conta_id', 'cartao_id', 'meio_nome', 'obs', 'registrado_em',
       'status', 'pago_em', 'valor_previsto', 'fatura', 'compra_id', 'parcela', 'parcelas', 'serie_id',
       // natureza: vazio = despesa/receita comum | investimento (sai de conta_id e entra em destino_id) | financiamento (parcela de financiamento_id)
-      'natureza', 'destino_id', 'financiamento_id'],
+      'natureza', 'destino_id', 'financiamento_id',
+      // tags: palavras livres separadas por espaço (minúsculas, sem #), para análises além da categoria. obs = campo antigo (até 0.3.0)
+      'tags'],
     // uma linha por fatura fechada ou paga (id = fat-<cartão>-<mês>); fatura sem linha = aberta.
     // status = fechada | paga. valor_banco = valor que a pessoa viu no app do banco (para comparar)
     Faturas: ['id', 'cartao_id', 'mes', 'status', 'valor_fechado', 'valor_banco', 'fechada_em', 'valor_pago', 'conta_id', 'pago_em', 'registrado_em'],
@@ -525,6 +527,64 @@
     return box;
   }
 
+
+  // ---------- Tags ----------
+  // Guardadas como texto "mercado viagem-sp" (separadas por espaço). Digitar espaço, vírgula ou Enter vira tag.
+  function normTag(t) { return String(t || '').toLowerCase().replace(/^#+/, '').replace(/[,;\s#]+/g, '').slice(0, 30); }
+  function tagsDe(l) { return String((l && l.tags) || '').split(/[\s,;]+/).map(normTag).filter(Boolean).filter((t, i, a) => a.indexOf(t) === i); }
+  function tagsUsadas() {
+    const n = {};
+    estado.lancamentos.forEach((l) => tagsDe(l).forEach((t) => { n[t] = (n[t] || 0) + 1; }));
+    return Object.keys(n).sort((a, b) => n[b] - n[a] || (a < b ? -1 : 1));
+  }
+  function campoTags(form, iniciais, antes) {
+    const l = el('label', '', 'Tags (opcional)');
+    const caixa = el('div', 'tags-campo');
+    const inp = el('input'); inp.setAttribute('autocomplete', 'off'); inp.setAttribute('autocapitalize', 'none'); inp.setAttribute('enterkeyhint', 'done');
+    inp.placeholder = 'ex.: viagem mercado (espaço separa)';
+    l.appendChild(caixa); caixa.appendChild(inp);
+    const sug = el('div', 'tags-sug');
+    if (antes) form.insertBefore(l, antes); else form.appendChild(l);
+    l.after(sug);
+    let tags = [];
+    function desenharTags() {
+      caixa.querySelectorAll('.chip').forEach((x) => x.remove());
+      tags.forEach((t) => {
+        const ch = el('button', 'chip', '#' + t); ch.type = 'button'; ch.setAttribute('aria-label', 'Tirar a tag ' + t);
+        ch.appendChild(el('span', 'chip-x', '×'));
+        ch.onpointerdown = (e) => e.preventDefault();
+        ch.onclick = (e) => { e.preventDefault(); tags = tags.filter((x) => x !== t); desenharTags(); };
+        caixa.insertBefore(ch, inp);
+      });
+      inp.placeholder = tags.length ? '' : 'ex.: viagem mercado (espaço separa)';
+      sug.innerHTML = '';
+      const q = normTag(inp.value);
+      const op = tagsUsadas().filter((t) => tags.indexOf(t) < 0 && (!q || t.indexOf(q) === 0)).slice(0, 8);
+      op.forEach((t) => {
+        const b = el('button', 'chip leve', '#' + t); b.type = 'button';
+        b.onpointerdown = (e) => e.preventDefault();
+        b.onclick = () => { inp.value = ''; add(t); inp.focus(); };
+        sug.appendChild(b);
+      });
+    }
+    function add(t) { t = normTag(t); if (t && tags.indexOf(t) < 0) tags.push(t); desenharTags(); }
+    function consumir(final) {
+      const v = inp.value; const partes = v.split(/[\s,;]+/);
+      const resto = final ? '' : partes.pop();
+      partes.forEach(add); inp.value = resto; desenharTags();
+    }
+    inp.addEventListener('input', () => { if (/[\s,;]/.test(inp.value)) consumir(false); else desenharTags(); });
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); consumir(true); }
+      else if (e.key === 'Backspace' && !inp.value && tags.length) { tags.pop(); desenharTags(); }
+    });
+    inp.addEventListener('blur', () => consumir(true));
+    caixa.onclick = (e) => { if (e.target === caixa) inp.focus(); };
+    (Array.isArray(iniciais) ? iniciais : tagsDe({ tags: iniciais })).forEach(add);
+    desenharTags();
+    return { valor: () => { consumir(true); return tags.join(' '); }, label: l };
+  }
+
   // ---------- Cadastros: contas, cartões e categorias ----------
   const BANCOS = ['Banco do Brasil', 'Bradesco', 'BTG Pactual', 'C6 Bank', 'Caixa', 'Banco do Nordeste', 'Inter', 'Itaú', 'Mercado Pago',
     'Neon', 'Nubank', 'PagBank', 'PicPay', 'Santander', 'Sicoob', 'Sicredi', 'XP'];
@@ -784,7 +844,8 @@
       const desc = campo(f, 'Descrição', 'input', { maxlength: 60, placeholder: 'ex.: Conta de luz', autocomplete: 'off' }, item.descricao);
       const conta = campo(f, 'Conta', 'select', {});
       const repetir = campo(f, 'Repetir nos próximos meses', 'select', { opcoes: [['0', 'Não repetir']].concat([2, 3, 4, 6, 12].map((n) => [String(n - 1), 'Por ' + n + ' meses (este e mais ' + (n - 1) + ')'])) });
-      const obs = campo(f, 'Observação (opcional)', 'input', { maxlength: 120, autocomplete: 'off' }, item.obs);
+      const tg = campoTags(f, item.tags);
+      if (item.obs) f.appendChild(el('div', 'muted pequeno obs-antiga', 'Observação antiga: ' + item.obs));
       const dica = el('div', 'muted pequeno dica-campo'); f.appendChild(dica);
 
       function montar() {
@@ -837,7 +898,7 @@
         const base = {
           tipo, descricao: desc.value.trim(), valor: v,
           categoria_id: cat.value, categoria: ct ? ct.nome : (cat.value === item.categoria_id ? item.categoria : ''),
-          meio: conta.value ? 'conta' : '', conta_id: conta.value, cartao_id: '', obs: obs.value.trim(),
+          meio: conta.value ? 'conta' : '', conta_id: conta.value, cartao_id: '', obs: item.obs || '', tags: tg.valor(),
           status: aPagar ? 'previsto' : 'pago', pago_em: aPagar ? '' : (editar && item.pago_em ? item.pago_em : dia.value),
           valor_previsto: aPagar ? v : (item.valor_previsto || ''), fatura: '', compra_id: '', parcela: '', parcelas: '',
           serie_id: item.serie_id || '', registrado_em: new Date().toISOString(),
@@ -932,7 +993,9 @@
       const segValor = el('div'); f.appendChild(segValor);
       const valor = campo(f, 'Valor da parcela (R$)', 'input', { inputmode: 'decimal', placeholder: '0,00', autocomplete: 'off', required: '' }, valorParaCampo(item.valor));
       const fat = campo(f, 'Fatura desta parcela', 'select', {});
-      const obs = campo(f, 'Observação (opcional)', 'input', { maxlength: 120, autocomplete: 'off' }, item.obs);
+      const tg = campoTags(f, item.tags);
+      const obs = tg.label;
+      if (item.obs) f.appendChild(el('div', 'muted pequeno obs-antiga', 'Observação antiga: ' + item.obs));
       const resumoBox = el('div', 'resumo-parcelas'); f.appendChild(resumoBox);
       let est = null;
       if (editar) {
@@ -1016,14 +1079,14 @@
         const agora = new Date().toISOString();
         const comum = {
           dia: dia.value, tipo, descricao: desc.value.trim(), categoria_id: cat.value, categoria: ct ? ct.nome : (cat.value === item.categoria_id ? item.categoria : ''),
-          meio: 'cartao', conta_id: '', cartao_id: cartao.id, meio_nome: nomeCartao(cartao), obs: obs.value.trim(), pago_em: '', valor_previsto: '', serie_id: '', registrado_em: agora,
+          meio: 'cartao', conta_id: '', cartao_id: cartao.id, meio_nome: nomeCartao(cartao), obs: item.obs || '', tags: tg.valor(), pago_em: '', valor_previsto: '', serie_id: '', registrado_em: agora,
         };
         definirPref('ultimo_cartao', cartao.id);
         if (editar) {
           const novo = Object.assign({}, item, comum, { valor: vs[0], fatura: fat.value, status: est.checked ? 'confirmado' : 'previsto' });
           // descrição, categoria e cartão valem para todas as parcelas da compra
           const irmas = item.compra_id ? estado.lancamentos.filter((x) => x.compra_id === item.compra_id && x.id !== item.id)
-            .map((x) => Object.assign({}, x, { descricao: comum.descricao, categoria_id: comum.categoria_id, categoria: comum.categoria, cartao_id: comum.cartao_id, meio_nome: comum.meio_nome, tipo, registrado_em: agora })) : [];
+            .map((x) => Object.assign({}, x, { descricao: comum.descricao, categoria_id: comum.categoria_id, categoria: comum.categoria, cartao_id: comum.cartao_id, meio_nome: comum.meio_nome, tags: comum.tags, tipo, registrado_em: agora })) : [];
           substituirVarios('Lancamentos', [novo].concat(irmas));
           fecharFolha(); salvou('Compra salva'); return;
         }
@@ -1311,7 +1374,7 @@
   function guardarAtalho() {
     const q = new URLSearchParams(location.search);
     if (!q.has('lancar') && !q.has('valor')) return;
-    const d = {}; ['lancar', 'valor', 'cat', 'desc', 'conta', 'cartao'].forEach((k) => { if (q.get(k)) d[k] = String(q.get(k)).slice(0, 80); });
+    const d = {}; ['lancar', 'valor', 'cat', 'desc', 'conta', 'cartao', 'tags'].forEach((k) => { if (q.get(k)) d[k] = String(q.get(k)).slice(0, 80); });
     try { sessionStorage.setItem('giro-atalho', JSON.stringify(d)); } catch (e) { /* */ }
     history.replaceState(null, '', base() + location.hash);
   }
@@ -1323,7 +1386,7 @@
     const parecido = (a, b) => { const x = semAcento(a).trim(), y = semAcento(b).trim(); return !!x && !!y && (x === y || x.indexOf(y) === 0 || y.indexOf(x) === 0); };
     const cat = d.cat ? estado.categorias.find((c) => c.tipo === tipo && semAcento(c.nome) === semAcento(d.cat)) || estado.categorias.find((c) => c.tipo === tipo && parecido(c.nome, d.cat)) : null;
     const v = lerValor(d.valor);
-    const pre = { tipo, valor: v > 0 ? v : '', descricao: d.desc || (d.cat && !cat ? d.cat : ''), categoria_id: cat ? cat.id : '' };
+    const pre = { tipo, valor: v > 0 ? v : '', descricao: d.desc || (d.cat && !cat ? d.cat : ''), categoria_id: cat ? cat.id : '', tags: d.tags ? tagsDe({ tags: d.tags }).join(' ') : '' };
     if (d.conta) { const ct = estado.contas.find((c) => parecido(nomeConta(c), d.conta) || parecido(c.banco, d.conta)); if (ct) pre.conta_id = ct.id; }
     if (d.lancar === 'cartao' || d.cartao) {
       const k = d.cartao ? estado.cartoes.find((c) => c.final === d.cartao || parecido(nomeCartao(c), d.cartao) || parecido(c.apelido, d.cartao)) : null;
@@ -1339,6 +1402,8 @@
     if (previsto(l)) nome.appendChild(el('span', 'tag', ehCartao(l) ? 'prevista' : l.tipo === 'receita' ? 'a receber' : 'a pagar'));
     const det = [comData || previsto(l) ? diaCurto(l.dia) : '', l.descricao ? nomeCategoria(l) : '', nomeMeio(l) + (ehCartao(l) && l.fatura ? ' (fatura ' + mesCurto(l.fatura) + ')' : '')].filter(Boolean).join(' · ');
     if (det) t.appendChild(el('small', '', det));
+    const tl = tagsDe(l);
+    if (tl.length) { const tb = el('small', 'tags-item'); tl.forEach((x) => tb.appendChild(el('span', 'tag-item', '#' + x))); t.appendChild(tb); }
     li.appendChild(t);
     li.appendChild(el('span', 'valor ' + (l.tipo === 'receita' ? 'receita' : 'despesa') + (previsto(l) ? ' prev' : ''), (l.tipo === 'receita' ? '+ ' : '− ') + reais(l.valor)));
     li.onclick = () => abrirLancamento(l.tipo, l);
@@ -1449,6 +1514,7 @@
   let mesTela = hoje().slice(0, 7);
   let filtroTipo = '';
   let contaFiltro = '';
+  let tagFiltro = '';
   $('l-mes-ant').onclick = () => { mesTela = somaMes(mesTela, -1); desenhar(); };
   $('l-mes-prox').onclick = () => { mesTela = somaMes(mesTela, 1); desenhar(); };
   document.querySelectorAll('#l-filtro button').forEach((b) => {
@@ -1463,11 +1529,23 @@
       fb.appendChild(el('span', '', 'Só ' + nomeConta(cf) + ' · saldo ' + reais(saldoConta(cf))));
       const x = el('button', 'link', 'Ver tudo'); x.type = 'button'; x.onclick = () => { contaFiltro = ''; desenhar(); }; fb.appendChild(x);
     }
-    const doM = doMes(mesTela).filter((l) => !contaFiltro || (l.conta_id === contaFiltro && !ehCartao(l)));
+    const doMC = doMes(mesTela).filter((l) => !contaFiltro || (l.conta_id === contaFiltro && !ehCartao(l)));
+    // tags do mês: tocar numa filtra a lista e o resumo
+    const nTag = {};
+    doMC.forEach((l) => tagsDe(l).forEach((t) => { nTag[t] = (nTag[t] || 0) + 1; }));
+    const tagsMes = Object.keys(nTag).sort((a, b) => nTag[b] - nTag[a] || (a < b ? -1 : 1));
+    if (tagFiltro && !nTag[tagFiltro]) tagFiltro = '';
+    const tb = $('l-tags'); tb.innerHTML = ''; tb.classList.toggle('escondido', !tagsMes.length);
+    tagsMes.forEach((t) => {
+      const b = el('button', '', '#' + t); b.type = 'button'; b.setAttribute('aria-pressed', String(t === tagFiltro));
+      b.onclick = () => { tagFiltro = tagFiltro === t ? '' : t; desenhar(); };
+      tb.appendChild(b);
+    });
+    const doM = doMC.filter((l) => !tagFiltro || tagsDe(l).indexOf(tagFiltro) >= 0);
     resumo($('l-resumo'), totais(doM));
     const lista = doM.filter((l) => !filtroTipo || l.tipo === filtroTipo).sort(ordemLanc);
     const box = $('l-lista'); box.innerHTML = '';
-    if (!lista.length) box.appendChild(el('section', 'card vazio-card', filtroTipo ? 'Nenhuma ' + filtroTipo + ' neste mês.' : 'Nenhum lançamento neste mês.'));
+    if (!lista.length) box.appendChild(el('section', 'card vazio-card', filtroTipo ? 'Nenhuma ' + filtroTipo + (tagFiltro ? ' com #' + tagFiltro : '') + ' neste mês.' : 'Nenhum lançamento' + (tagFiltro ? ' com #' + tagFiltro : '') + ' neste mês.'));
     let d0 = null, ul = null;
     lista.forEach((l) => {
       if (l.dia !== d0) {
@@ -1490,14 +1568,24 @@
     const mostrarCats = cats.length > 0 && filtroTipo !== 'receita';
     $('l-rot-cat').classList.toggle('escondido', !mostrarCats);
     $('l-cats').classList.toggle('escondido', !mostrarCats);
-    const cb = $('l-cats'); cb.innerHTML = '';
-    const total = cats.reduce((t, k) => t + porCat[k], 0);
-    cats.forEach((k) => {
+    barras($('l-cats'), cats, porCat, cats.reduce((t, k) => t + porCat[k], 0));
+    // despesas por tag (um lançamento com 2 tags conta nas duas; % sobre o total de despesas do mês)
+    const porTag = {};
+    desp.forEach((l) => tagsDe(l).forEach((t) => { porTag['#' + t] = (porTag['#' + t] || 0) + (Number(l.valor) || 0); }));
+    const tgs = Object.keys(porTag).sort((a, b) => porTag[b] - porTag[a]);
+    const mostrarTags = tgs.length > 0 && filtroTipo !== 'receita' && !tagFiltro;
+    $('l-rot-tag').classList.toggle('escondido', !mostrarTags);
+    $('l-tagsum').classList.toggle('escondido', !mostrarTags);
+    barras($('l-tagsum'), tgs, porTag, desp.reduce((t, l) => t + (Number(l.valor) || 0), 0));
+  }
+  function barras(cb, chaves, por, total) {
+    cb.innerHTML = '';
+    chaves.forEach((k) => {
       const linha = el('div', 'cat-linha');
       const topo = el('div', 'cat-topo'); topo.appendChild(el('span', '', k));
-      topo.appendChild(el('b', '', reais(porCat[k]) + ' · ' + Math.round((porCat[k] / total) * 100) + '%'));
+      topo.appendChild(el('b', '', reais(por[k]) + ' · ' + Math.round((por[k] / (total || 1)) * 100) + '%'));
       linha.appendChild(topo);
-      const barra = el('i', 'mini-barra larga'); const enche = el('i'); enche.style.width = ((porCat[k] / porCat[cats[0]]) * 100) + '%'; barra.appendChild(enche);
+      const barra = el('i', 'mini-barra larga'); const enche = el('i'); enche.style.width = ((por[k] / por[chaves[0]]) * 100) + '%'; barra.appendChild(enche);
       linha.appendChild(barra); cb.appendChild(linha);
     });
   }
