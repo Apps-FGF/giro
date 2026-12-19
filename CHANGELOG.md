@@ -2,6 +2,10 @@
 
 Todas as mudanças do G+iro, por versão. A versão aparece no Perfil e no nome do cache do `sw.js`.
 
+## 0.2.1 · 19/12/2026
+
+- Ícone novo (opção B): G branco do mesmo tamanho dos outros apps da família, com uma moeda de ouro com "+" ao lado.
+
 ## 0.2.0 · 19/12/2026
 
 - **Compra no cartão** com parcelas: informe a parcela atual e o total (ex.: 3 de 4) e o valor da parcela ou o total. A parcela atual vai para a fatura escolhida (a em aberto, por padrão), as anteriores para as faturas passadas e as seguintes ficam previstas nas próximas faturas.
