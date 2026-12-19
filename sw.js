@@ -1,7 +1,7 @@
 // Guarda os arquivos do app para abrir rápido. Sempre tenta a versão nova primeiro (sem usar cache do navegador).
 // IMPORTANTE: troque o nome do CACHE a cada versão publicada; é isso que faz o aviso de "Nova versão" aparecer.
-const CACHE = 'giro-v0.4.0';
-const ARQUIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/apple-touch-icon-v2.png', 'fonts/jost-latin.woff2', 'fonts/jost-latin-ext.woff2'];
+const CACHE = 'giro-v0.5.0';
+const ARQUIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'importar.js', 'config.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/apple-touch-icon-v2.png', 'fonts/jost-latin.woff2', 'fonts/jost-latin-ext.woff2'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARQUIVOS.map((u) => new Request(u, { cache: 'reload' }))))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));

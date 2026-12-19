@@ -752,3 +752,17 @@ label.marcar { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .tag-item { font-size: 11px; font-weight: 600; color: var(--accent); }
 .obs-antiga { margin: -4px 0 10px; font-style: italic; }
 .tags-filtro { margin-top: 10px; }
+
+/* ---------- Importar fatura (0.5.0) ---------- */
+.imp-item { display: block; padding: 0; }
+#i-corpo .formulario { margin-top: 10px; }
+.imp-linha { display: flex; align-items: center; gap: 10px; padding: 10px 0; cursor: pointer; }
+.imp-linha .item-txt { flex: 1; min-width: 0; }
+.imp-check { width: 20px; height: 20px; flex: none; accent-color: var(--accent); margin: 0; }
+.imp-fora .item-txt, .imp-fora .valor { opacity: .5; }
+.imp-match { color: var(--muted); font-style: italic; }
+.tag.imp-novo { color: var(--accent); border-color: #d4a53766; }
+.tag.imp-confirmar { color: #3CCB7F; border-color: #3ccb7f66; }
+.tag.imp-pular, .tag.imp-pagamento { color: #8e8e93; border-color: #8e8e9366; }
+.imp-editor { padding: 4px 0 14px 30px; }
+.barra-import { position: sticky; bottom: 8px; z-index: 2; background: var(--bg); padding: 8px 0; }
