@@ -19,7 +19,7 @@
 (function () {
   'use strict';
 
-  const VERSAO = '0.5.0';
+  const VERSAO = '0.6.0';
 
   // app travado sem zoom (o iOS ignora user-scalable=no no Safari, então bloqueia o gesto de pinça aqui)
   ['gesturestart', 'gesturechange', 'gestureend'].forEach((ev) => document.addEventListener(ev, (e) => e.preventDefault(), { passive: false }));
@@ -48,10 +48,14 @@
       'natureza', 'destino_id', 'financiamento_id',
       // tags: palavras livres separadas por espaço (minúsculas, sem #), para análises além da categoria. obs = campo antigo (até 0.3.0)
       // descricao_banco = texto original da fatura importada (para achar duplicados e lembrar a categoria)
-      'tags', 'descricao_banco'],
+      'tags', 'descricao_banco',
+      // juros: parte de um saldo de fatura (natureza saldo_fatura) que é gasto de verdade; o resto é a dívida que passou de uma fatura para outra
+      'juros'],
     // uma linha por fatura fechada ou paga (id = fat-<cartão>-<mês>); fatura sem linha = aberta.
     // status = fechada | paga. valor_banco = valor que a pessoa viu no app do banco (para comparar)
-    Faturas: ['id', 'cartao_id', 'mes', 'status', 'valor_fechado', 'valor_banco', 'fechada_em', 'valor_pago', 'conta_id', 'pago_em', 'registrado_em'],
+    Faturas: ['id', 'cartao_id', 'mes', 'status', 'valor_fechado', 'valor_banco', 'fechada_em', 'valor_pago', 'conta_id', 'pago_em', 'registrado_em',
+      // pagamento parcial: restante = o que ficou para as próximas faturas; modo_restante = rotativo | parcelado
+      'restante', 'modo_restante'],
     // empréstimos, financiamentos e consórcios. saldo_inicial = saldo devedor no dia saldo_desde, quando a parcela parcela_inicial ainda estava por pagar.
     // saldo devedor = saldo_inicial − parcelas pagas (validadas) a partir de parcela_inicial
     Financiamentos: ['id', 'nome', 'tipo', 'credor', 'saldo_inicial', 'saldo_desde', 'parcela_inicial', 'parcelas', 'valor_parcela', 'vencimento', 'conta_id', 'registrado_em'],
@@ -60,8 +64,8 @@
   };
   // nome da lista no aparelho para cada aba
   const CHAVES = { Contas: 'contas', Cartoes: 'cartoes', Categorias: 'categorias', Lancamentos: 'lancamentos', Faturas: 'faturas', Financiamentos: 'financiamentos', Preferencias: 'prefs' };
-  const NUMEROS = { Lancamentos: ['valor', 'valor_previsto', 'parcela', 'parcelas'], Cartoes: ['vencimento'], Contas: ['saldo_inicial'],
-    Faturas: ['valor_fechado', 'valor_banco', 'valor_pago'], Financiamentos: ['saldo_inicial', 'parcela_inicial', 'parcelas', 'valor_parcela', 'vencimento'] };
+  const NUMEROS = { Lancamentos: ['valor', 'valor_previsto', 'parcela', 'parcelas', 'juros'], Cartoes: ['vencimento'], Contas: ['saldo_inicial'],
+    Faturas: ['valor_fechado', 'valor_banco', 'valor_pago', 'restante'], Financiamentos: ['saldo_inicial', 'parcela_inicial', 'parcelas', 'valor_parcela', 'vencimento'] };
   const TEXTOS = { Contas: ['agencia', 'conta'], Cartoes: ['final'] }; // números que precisam continuar texto (zeros à esquerda)
   const DATAS = ['dia', 'pago_em', 'saldo_desde', 'fechada_em'];
 
@@ -642,7 +646,7 @@
   const CADASTROS = {
     'cad-conta': {
       tabela: 'Contas', novo: 'Nova conta', lista: 'Contas', item: 'conta', uso: 'conta_id',
-      legenda: 'O saldo inicial é o saldo da conta no dia que você escolher. A partir dele o app soma o que entrou e tira o que saiu. O app não se conecta ao banco e não pede senha.',
+      legenda: 'Cada conta tem uma data de corte: o saldo no início desse dia. A partir dela o app soma o que entrou e tira o que saiu, inclusive as faturas pagas. O que é mais antigo (ex.: faturas retroativas) fica no histórico sem mudar o saldo. O app não se conecta ao banco e não pede senha.',
       nome: nomeConta, detalhe: (c) => [ehInvest(c) ? 'investimento' : '', detalheConta(c), 'saldo ' + reais(saldoConta(c))].filter(Boolean).join(' · '),
       ordem: (a, b) => ordenarNome(a, b, nomeConta),
       montar(f, i) {
@@ -654,9 +658,9 @@
         const ap = campo(f, 'Apelido (opcional)', 'input', { maxlength: 30, placeholder: 'ex.: Conta salário', autocomplete: 'off' }, i.apelido);
         const tp = campo(f, 'Tipo', 'select', { opcoes: [['corrente', 'Conta corrente / pagamento'], ['investimento', 'Investimento (CDB, Tesouro, poupança…)']] }, i.tipo || 'corrente');
         const duas2 = el('div', 'duas'); f.appendChild(duas2);
-        const si = campo(duas2, 'Saldo inicial (R$)', 'input', { inputmode: 'decimal', placeholder: '0,00', autocomplete: 'off' }, i.saldo_inicial ? valorParaCampo(i.saldo_inicial) : '');
-        const sd = campo(duas2, 'Saldo no dia', 'input', { type: 'date' }, i.saldo_desde || hoje());
-        f.appendChild(el('div', 'muted pequeno dica-campo', 'Use o saldo que aparece no app do banco no dia escolhido. Saldo negativo: use o sinal de menos.'));
+        const si = campo(duas2, 'Saldo no início do dia (R$)', 'input', { inputmode: 'decimal', placeholder: '0,00', autocomplete: 'off' }, i.saldo_inicial ? valorParaCampo(i.saldo_inicial) : '');
+        const sd = campo(duas2, 'Acompanhar a partir de', 'input', { type: 'date' }, i.saldo_desde || hoje());
+        f.appendChild(el('div', 'muted pequeno dica-campo', 'Data de corte: informe o saldo do início desse dia (o fechamento do dia anterior, como aparece no app do banco). Só o que acontecer a partir dela mexe no saldo: lançamentos e faturas mais antigos ficam no histórico. Saldo negativo: use o sinal de menos.'));
         return () => {
           const neg = /^\s*-/.test(si.value);
           const sv = si.value.trim() ? lerValor(si.value.replace('-', '')) : 0;
@@ -773,6 +777,9 @@
   }
   const ordemLanc = (a, b) => (a.dia === b.dia ? (a.registrado_em < b.registrado_em ? 1 : -1) : a.dia < b.dia ? 1 : -1);
   const doMes = (ym) => estado.lancamentos.filter((l) => mesDe(l) === ym);
+  // quanto do lançamento é gasto (ou ganho) do mês. Saldo de fatura (o que ficou de uma fatura paga em parte) já foi
+  // contado como gasto nas compras; só os juros dele são gasto novo. (Pagamento de fatura, natureza fatura, só aparece filtrando por conta: lá é saída.)
+  const valorGasto = (l) => (l.natureza === 'saldo_fatura' ? Number(l.juros) || 0 : Number(l.valor) || 0);
   // totais: realizado (pago/confirmado) e previsto (a pagar/receber, parcelas a validar)
   function totais(lista) {
     const t = { receita: 0, despesa: 0, receitaPrev: 0, despesaPrev: 0, investido: 0 };
@@ -782,7 +789,7 @@
         return;
       }
       const k = (l.tipo === 'receita' ? 'receita' : 'despesa') + (previsto(l) ? 'Prev' : '');
-      t[k] += Number(l.valor) || 0;
+      t[k] += valorGasto(l);
     });
     Object.keys(t).forEach((k) => { t[k] = Math.round(t[k] * 100) / 100; });
     t.saldo = Math.round((t.receita - t.despesa) * 100) / 100;
@@ -1400,6 +1407,14 @@
     } else setTimeout(() => abrirLancamento(tipo, null, pre), 150);
   }
 
+  // pagamentos de fatura de uma conta num mês, como linhas da lista (não são lançamentos guardados)
+  function pagamentosDeFatura(contaId, ym) {
+    return estado.faturas.filter((f) => f.status === 'paga' && f.conta_id === contaId && String(f.pago_em || '').slice(0, 7) === ym).map((f) => {
+      const c = cartaoPorId(f.cartao_id);
+      return { id: 'pg-' + f.id, virtual: f, dia: f.pago_em, tipo: 'despesa', natureza: 'fatura', status: 'pago', valor: Number(f.valor_pago) || 0, conta_id: contaId,
+        descricao: 'Fatura cartão ' + (c ? '•••• ' + c.final : ''), categoria: 'Fatura de ' + mesCurto(f.mes) + (Number(f.restante) > 0 ? ' (paga em parte)' : ''), meio: 'conta', tags: '' };
+    });
+  }
   function itemLancamento(l, comData) {
     const li = el('li', 'item-clica');
     const t = el('div', 'item-txt');
@@ -1412,7 +1427,7 @@
     if (tl.length) { const tb = el('small', 'tags-item'); tl.forEach((x) => tb.appendChild(el('span', 'tag-item', '#' + x))); t.appendChild(tb); }
     li.appendChild(t);
     li.appendChild(el('span', 'valor ' + (l.tipo === 'receita' ? 'receita' : 'despesa') + (previsto(l) ? ' prev' : ''), (l.tipo === 'receita' ? '+ ' : '− ') + reais(l.valor)));
-    li.onclick = () => abrirLancamento(l.tipo, l);
+    li.onclick = () => { if (l.virtual) { faturaTela = { cartao: l.virtual.cartao_id, mes: l.virtual.mes }; irPara('faturas'); } else abrirLancamento(l.tipo, l); };
     return li;
   }
 
@@ -1536,6 +1551,8 @@
       const x = el('button', 'link', 'Ver tudo'); x.type = 'button'; x.onclick = () => { contaFiltro = ''; desenhar(); }; fb.appendChild(x);
     }
     const doMC = doMes(mesTela).filter((l) => !contaFiltro || (l.conta_id === contaFiltro && !ehCartao(l)));
+    // na conta, a fatura paga aparece como uma saída só: "Fatura cartão ••••"
+    if (contaFiltro) pagamentosDeFatura(contaFiltro, mesTela).forEach((x) => doMC.push(x));
     // tags do mês: tocar numa filtra a lista e o resumo
     const nTag = {};
     doMC.forEach((l) => tagsDe(l).forEach((t) => { nTag[t] = (nTag[t] || 0) + 1; }));
@@ -1569,7 +1586,7 @@
     // despesas por categoria no mês (pagas e previstas)
     const desp = doM.filter((l) => l.tipo !== 'receita');
     const porCat = {};
-    desp.forEach((l) => { const n = nomeCategoria(l); porCat[n] = (porCat[n] || 0) + (Number(l.valor) || 0); });
+    desp.forEach((l) => { const v = valorGasto(l); if (!v) return; const n = l.natureza === 'saldo_fatura' ? 'Juros e encargos do cartão' : nomeCategoria(l); porCat[n] = (porCat[n] || 0) + v; });
     const cats = Object.keys(porCat).sort((a, b) => porCat[b] - porCat[a]);
     const mostrarCats = cats.length > 0 && filtroTipo !== 'receita';
     $('l-rot-cat').classList.toggle('escondido', !mostrarCats);
@@ -1577,12 +1594,12 @@
     barras($('l-cats'), cats, porCat, cats.reduce((t, k) => t + porCat[k], 0));
     // despesas por tag (um lançamento com 2 tags conta nas duas; % sobre o total de despesas do mês)
     const porTag = {};
-    desp.forEach((l) => tagsDe(l).forEach((t) => { porTag['#' + t] = (porTag['#' + t] || 0) + (Number(l.valor) || 0); }));
+    desp.forEach((l) => tagsDe(l).forEach((t) => { porTag['#' + t] = (porTag['#' + t] || 0) + valorGasto(l); }));
     const tgs = Object.keys(porTag).sort((a, b) => porTag[b] - porTag[a]);
     const mostrarTags = tgs.length > 0 && filtroTipo !== 'receita' && !tagFiltro;
     $('l-rot-tag').classList.toggle('escondido', !mostrarTags);
     $('l-tagsum').classList.toggle('escondido', !mostrarTags);
-    barras($('l-tagsum'), tgs, porTag, desp.reduce((t, l) => t + (Number(l.valor) || 0), 0));
+    barras($('l-tagsum'), tgs, porTag, desp.reduce((t, l) => t + valorGasto(l), 0));
   }
   function barras(cb, chaves, por, total) {
     cb.innerHTML = '';
@@ -1637,15 +1654,20 @@
     const det = [];
     if (tf.previsto) det.push(reais(tf.confirmado) + ' confirmados + ' + reais(tf.previsto) + ' previstos (' + tf.nPrev + ')');
     if (st !== 'aberta' && reg.valor_banco) det.push('no banco: ' + reais(reg.valor_banco));
-    if (st === 'paga') { const ct = contaPorId(reg.conta_id); det.push('paga em ' + diaCurto(reg.pago_em) + ' · ' + reais(reg.valor_pago) + (ct ? ' · ' + nomeConta(ct) : '')); }
+    if (st === 'paga') { const ct = contaPorId(reg.conta_id); det.push('paga em ' + diaCurto(reg.pago_em) + ' · ' + reais(reg.valor_pago) + (ct ? ' · ' + nomeConta(ct) : '')); if (Number(reg.restante) > 0) det.push('em parte: ' + reais(reg.restante) + (reg.modo_restante === 'parcelado' ? ' parcelados nas próximas faturas' : ' na fatura de ' + mesCurto(somaMes(mes, 1)))); }
     if (det.length) card.appendChild(el('div', 'muted pequeno', det.join(' · ')));
     const bts = el('div', 'form-botoes espaco-cima');
     const botao = (txt, cls, fn) => { const b = el('button', cls, txt); b.type = 'button'; b.onclick = fn; bts.appendChild(b); };
     if (st === 'aberta') botao('Fechar fatura', 'primario', () => abrirFecharFatura(c, mes));
     if (st === 'fechada') { botao('Reabrir', 'cinza', () => { remover('Faturas', reg.id); salvou('Fatura reaberta'); }); botao('Confirmar pagamento', 'primario', () => abrirPagarFatura(c, mes)); }
     if (st === 'paga') botao('Desfazer pagamento', 'cinza', () => {
-      if (!confirm('Desfazer o pagamento desta fatura? O valor volta para o saldo da conta.')) return;
-      substituirVarios('Faturas', [Object.assign({}, reg, { status: 'fechada', valor_pago: '', conta_id: '', pago_em: '', registrado_em: new Date().toISOString() })]); salvou('Pagamento desfeito');
+      const saldoItens = estado.lancamentos.filter((l) => l.natureza === 'saldo_fatura' && l.serie_id === reg.id);
+      if (!confirm('Desfazer o pagamento desta fatura? O valor volta para o saldo da conta.' + (saldoItens.length ? ' O restante lançado nas próximas faturas (' + saldoItens.length + ') também é apagado.' : ''))) return;
+      emLoteDe(() => {
+        saldoItens.forEach((l) => remover('Lancamentos', l.id));
+        substituirVarios('Faturas', [Object.assign({}, reg, { status: 'fechada', valor_pago: '', conta_id: '', pago_em: '', restante: '', modo_restante: '', registrado_em: new Date().toISOString() })]);
+      });
+      salvou('Pagamento desfeito');
     });
     card.appendChild(bts);
     box.appendChild(card);
@@ -1732,20 +1754,81 @@
 
   function abrirPagarFatura(c, mes) {
     const reg = faturaReg(c.id, mes);
+    const total = Number(reg.valor_fechado) || 0;
     abrirFolha('Pagamento da fatura de ' + mesCurto(mes), (box) => {
-      box.appendChild(el('p', 'muted pequeno', 'Confira no extrato se o débito aconteceu e em qual conta.'));
+      box.appendChild(el('p', 'muted pequeno', 'Confira no extrato se o débito aconteceu e em qual conta. Na conta, ele aparece como uma saída só: Fatura cartão •••• ' + c.final + '.'));
       const f = el('form', 'formulario'); f.noValidate = true;
-      const valor = campo(f, 'Valor pago (R$)', 'input', { inputmode: 'decimal', autocomplete: 'off' }, valorParaCampo(reg.valor_fechado));
+      const valor = campo(f, 'Valor pago (R$)', 'input', { inputmode: 'decimal', autocomplete: 'off' }, valorParaCampo(total));
       const venc = vencimentoFatura(c, mes);
       const data = campo(f, 'Data do débito', 'input', { type: 'date' }, venc <= hoje() ? venc : hoje());
       const conta = campo(f, 'Conta do débito', 'select', {}); opcoesContas(conta, c.conta_id, 'Nenhuma conta cadastrada');
+      const aviso = el('div', 'muted pequeno'); f.appendChild(aviso);
+      // pagamento parcial: o que fica para as próximas faturas
+      const parcial = el('div', 'pagamento-parcial'); f.appendChild(parcial);
+      let modo = 'rotativo';
+      let nParc = null, vParc = null;
+      function restante() { const v = lerValor(valor.value); return v >= 0 ? Math.round((total - v) * 100) / 100 : 0; }
+      function desenharParcial() {
+        parcial.innerHTML = '';
+        const r = restante();
+        if (!(r > 0.004)) { nParc = vParc = null; return; }
+        parcial.appendChild(el('div', 'sub-rotulo', 'Pagamento parcial: faltam ' + reais(r)));
+        parcial.appendChild(segmentado([['rotativo', 'Próxima fatura'], ['parcelado', 'Parcelar']], modo, (v) => { modo = v; desenharParcial(); }));
+        if (modo === 'rotativo') {
+          parcial.appendChild(el('div', 'muted pequeno', reais(r) + ' entram na fatura de ' + mesCurto(somaMes(mes, 1)) + ' como "Saldo da fatura de ' + mesCurto(mes) + '". ' +
+            'Os juros do rotativo vêm na próxima fatura: lance ou importe quando ela chegar.'));
+        } else {
+          const duas = el('div', 'duas'); parcial.appendChild(duas);
+          const nAnt = nParc ? nParc.value : '3', vAnt = vParc ? vParc.value : '';
+          nParc = campo(duas, 'Parcelas', 'input', { type: 'number', inputmode: 'numeric', min: 2, max: 24 }, nAnt);
+          vParc = campo(duas, 'Valor de cada (R$)', 'input', { inputmode: 'decimal', autocomplete: 'off', placeholder: valorParaCampo(r / (Number(nAnt) || 3)) }, vAnt);
+          const info = el('div', 'muted pequeno'); parcial.appendChild(info);
+          const calc = () => {
+            const n = Math.max(2, Math.round(Number(nParc.value) || 2)); const v = lerValor(vParc.value) > 0 ? lerValor(vParc.value) : r / n;
+            const j = Math.round((v * n - r) * 100) / 100;
+            vParc.placeholder = valorParaCampo(r / n);
+            info.textContent = n + 'x de ' + reais(v) + ' a partir da fatura de ' + mesCurto(somaMes(mes, 1)) + ' (previstas, para conferir em cada fatura). ' +
+              (j > 0 ? 'Juros e encargos: ' + reais(j) + ' no total, que contam como gasto.' : 'Sem juros.');
+          };
+          nParc.addEventListener('input', calc); vParc.addEventListener('input', calc); calc();
+        }
+      }
+      function atualizar() {
+        const ct = contaPorId(conta.value); const d = data.value || hoje();
+        aviso.textContent = ct && ct.saldo_desde && d < ct.saldo_desde ? 'Esta data é antes do início do acompanhamento da conta (' + diaCurto(ct.saldo_desde) + '/' + ct.saldo_desde.slice(0, 4) + '): o pagamento fica no histórico e não muda o saldo.' : '';
+        desenharParcial();
+      }
+      valor.addEventListener('input', atualizar); data.addEventListener('change', atualizar); conta.addEventListener('change', atualizar); atualizar();
       const ok = el('button', 'primario largo espaco-cima', 'Confirmar pagamento'); ok.type = 'submit'; f.appendChild(ok);
       f.onsubmit = (e) => {
         e.preventDefault();
         const v = lerValor(valor.value);
         if (!(v >= 0)) { avisar('Informe o valor pago'); valor.focus(); return; }
-        substituirVarios('Faturas', [Object.assign({}, reg, { status: 'paga', valor_pago: v, conta_id: conta.value, pago_em: data.value || hoje(), registrado_em: new Date().toISOString() })]);
-        fecharFolha(); salvou('Fatura paga: ' + reais(v));
+        if (v - total > 0.004 && !confirm('O valor pago (' + reais(v) + ') é maior que a fatura (' + reais(total) + '). Confirmar mesmo assim?')) return;
+        const r = restante(); const agora = new Date().toISOString(); const pago = data.value || hoje();
+        const itens = [];
+        if (r > 0.004) {
+          const base = { tipo: 'despesa', descricao: 'Saldo da fatura de ' + mesCurto(mes), categoria_id: '', categoria: 'Saldo de fatura', meio: 'cartao', conta_id: '',
+            cartao_id: c.id, meio_nome: nomeCartao(c), obs: '', tags: '', pago_em: '', valor_previsto: '', compra_id: '', serie_id: reg.id, natureza: 'saldo_fatura',
+            destino_id: '', financiamento_id: '', descricao_banco: '', registrado_em: agora, dia: pago };
+          if (modo === 'parcelado') {
+            const n = Math.max(2, Math.round(Number(nParc.value) || 2));
+            const vp = lerValor(vParc.value) > 0 ? lerValor(vParc.value) : 0;
+            const cent = Math.round(r * 100), b = Math.floor(cent / n);
+            for (let i = 1; i <= n; i++) {
+              const principal = (b + (i <= cent - b * n ? 1 : 0)) / 100;
+              const vi = vp || principal;
+              itens.push(Object.assign({}, base, { id: novoId(), descricao: 'Parcelamento da fatura de ' + mesCurto(mes), valor: vi, juros: Math.max(0, Math.round((vi - principal) * 100) / 100),
+                fatura: somaMes(mes, i), status: 'previsto', parcela: i, parcelas: n }));
+            }
+          } else itens.push(Object.assign({}, base, { id: novoId(), valor: r, juros: 0, fatura: somaMes(mes, 1), status: 'confirmado', parcela: '', parcelas: '' }));
+        }
+        emLoteDe(() => {
+          itens.forEach((x) => registrar('Lancamentos', x));
+          substituirVarios('Faturas', [Object.assign({}, reg, { status: 'paga', valor_pago: v, conta_id: conta.value, pago_em: pago, restante: r > 0.004 ? r : '',
+            modo_restante: r > 0.004 ? modo : '', registrado_em: agora })]);
+        });
+        fecharFolha(); salvou('Fatura paga: ' + reais(v) + (r > 0.004 ? (modo === 'parcelado' ? ' · restante parcelado' : ' · ' + reais(r) + ' para a próxima fatura') : ''));
       };
       box.appendChild(f);
     });
