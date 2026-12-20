@@ -2,6 +2,14 @@
 
 Todas as mudanças do G+iro, por versão. A versão aparece no Perfil e no nome do cache do `sw.js`.
 
+## 0.6.0 · 20/12/2026
+
+- **Fatura na conta**: ao filtrar Lançamentos por uma conta, a fatura paga aparece como uma saída só, "Fatura cartão •••• 1234", e entra no resumo da conta. Tocar nela abre a fatura.
+- **Pagamento parcial da fatura**: se o valor pago for menor que a fatura, o restante vai para a **próxima fatura** (rotativo, como "Saldo da fatura de …") ou é **parcelado** (número de parcelas e valor de cada; a diferença para o restante são os juros). As parcelas ficam previstas para conferir em cada fatura. Desfazer o pagamento apaga esse restante.
+- O restante não conta de novo como gasto (as compras já contaram); só os **juros e encargos** contam, e aparecem em "Despesas por categoria".
+- **Data de corte da conta**: o cadastro da conta agora diz "Saldo no início do dia" e "Acompanhar a partir de". Só o que acontece a partir dessa data mexe no saldo; faturas e lançamentos retroativos ficam no histórico. Ao pagar uma fatura com data antes do corte, o app avisa que ela não muda o saldo.
+- Planilha: coluna `juros` em `Lancamentos` e colunas `restante` e `modo_restante` em `Faturas`.
+
 ## 0.5.0 · 19/12/2026
 
 - **Importar fatura (PDF)**, na tela Faturas. O PDF é lido no próprio aparelho com o pdf.js (pasta `vendor/pdfjs`) e não sai do celular. Se o PDF tiver senha, o app pede.
