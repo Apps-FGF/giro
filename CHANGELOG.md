@@ -2,6 +2,17 @@
 
 Todas as mudanças do G+iro, por versão. A versão aparece no Perfil e no nome do cache do `sw.js`.
 
+## 0.6.1 · 31/12/2026
+
+Correções para não perder registros. Nenhuma tela ou coluna muda.
+
+- **Sincronização da planilha:** a aba `Lancamentos` passou de 26 colunas na 0.6.0 e o app pedia ao Google um intervalo inválido. Agora ele calcula a coluna certa (AA) e abre espaço na aba quando falta.
+- **Mexer durante o envio:** marcar, editar ou apagar enquanto o app envia para o Drive não apaga mais outro registro da fila nem traz de volta o que foi desfeito.
+- **Conexão que cai no meio do envio:** o app confere se a linha já chegou antes de enviar de novo. Apagar um item apaga todas as cópias dele.
+- **Espaço do navegador cheio:** o app avisa que não salvou, em vez de mostrar "✓ Salvo".
+- **Acesso ao Google vencido com um formulário aberto:** o app espera salvar ou fechar antes de renovar, para não perder o que foi digitado.
+- **Sem internet:** atualizar este app não apaga mais a cópia offline dos outros apps da família.
+
 ## 0.6.0 · 20/12/2026
 
 - **Fatura na conta**: ao filtrar Lançamentos por uma conta, a fatura paga aparece como uma saída só, "Fatura cartão •••• 1234", e entra no resumo da conta. Tocar nela abre a fatura.
